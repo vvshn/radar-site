@@ -1,0 +1,77 @@
+# ── Python ──────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg
+*.egg-info/
+.eggs/
+build/
+dist/
+develop-eggs/
+parts/
+sdist/
+wheels/
+share/python-wheels/
+*.manifest
+*.spec
+pip-log.txt
+pip-delete-this-directory.txt
+
+# ── Virtual environments ────────────────────────────────────────────────────
+.venv/
+venv/
+env/
+ENV/
+.python-version
+
+# ── Test / coverage ─────────────────────────────────────────────────────────
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.cache
+coverage.xml
+*.cover
+.hypothesis/
+
+# ── IDE ─────────────────────────────────────────────────────────────────────
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# ── Логи ────────────────────────────────────────────────────────────────────
+*.log
+logs/
+
+# ── Секреты и приватные данные ──────────────────────────────────────────────
+.env
+.env.*
+!.env.example
+.secret_key
+.vapid_keys.json
+users.json
+cert.pem
+key.pem
+*.pem
+*.key
+
+# ── База данных ─────────────────────────────────────────────────────────────
+*.db
+*.sqlite
+*.sqlite3
+monitoring.db
+
+# ── Docker ──────────────────────────────────────────────────────────────────
+docker-compose.override.yml
+
+# ── Прочее ──────────────────────────────────────────────────────────────────
+*.bak
+*.tmp
+.claude/

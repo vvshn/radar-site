@@ -1,0 +1,14 @@
+RADAR/
+├── config.py               [ИЗМЕНЁН — DATABASE_URL]
+├── requirements.txt        [ИЗМЕНЁН — psycopg2-binary]
+├── database.py             [НОВЫЙ — абстракция БД: PostgreSQL/SQLite]
+├── push_manager.py         [ИЗМЕНЁН — использует database.py]
+├── web_dashboard.py        [ИЗМЕНЁН — database.py + обновлённые CSP]
+├── docker-compose.yml      [ИЗМЕНЁН — PostgreSQL сервис]
+├── Dockerfile              [ИЗМЕНЁН]
+├── templates/
+│   ├── login.html          [ПОЛНЫЙ РЕДИЗАЙН]
+│   ├── index.html          [ПОЛНЫЙ РЕДИЗАЙН]
+│   └── 403.html            [РЕДИЗАЙН]
+└── static/
+└── offline.html        [РЕДИЗАЙН]

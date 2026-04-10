@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,user-scalable=no">
+<meta name="theme-color" content="#09090b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/static/manifest.json">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<title>RADAR — {% if change_password %}Смена пароля{% else %}Вход{% endif %}</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#09090b;--surface:rgba(24,24,27,.7);--surface-2:rgba(39,39,42,.5);
+  --border:rgba(63,63,70,.5);--border-h:rgba(113,113,122,.3);
+  --text:#fafafa;--text-2:#a1a1aa;--text-3:#71717a;
+  --accent:#e4e4e7;--accent-dim:rgba(228,228,231,.08);
+  --err:#f87171;--ok:#4ade80;--info:#60a5fa;
+  --radius:16px;
+}
+html,body{height:100%}
+body{font-family:'Inter',system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);
+  display:flex;align-items:center;justify-content:center;padding:24px;overflow:hidden;position:relative}
+
+/* ── Noise texture overlay ── */
+body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;
+  opacity:.03;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+
+/* ── Ambient glow ── */
+.glow{position:fixed;z-index:0;pointer-events:none}
+.glow-1{width:600px;height:600px;top:-200px;left:-100px;
+  background:radial-gradient(circle,rgba(161,161,170,.06),transparent 70%);filter:blur(60px)}
+.glow-2{width:400px;height:400px;bottom:-100px;right:-100px;
+  background:radial-gradient(circle,rgba(113,113,122,.04),transparent 70%);filter:blur(80px)}
+
+/* ── Card ── */
+.card{position:relative;z-index:1;background:var(--surface);
+  backdrop-filter:blur(40px) saturate(1.2);-webkit-backdrop-filter:blur(40px) saturate(1.2);
+  border:1px solid var(--border);border-radius:20px;padding:48px 40px;width:100%;max-width:400px;
+  box-shadow:0 0 0 1px rgba(255,255,255,.02) inset,0 24px 48px -12px rgba(0,0,0,.5)}
+
+.logo{margin-bottom:40px}
+.logo-mark{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+.logo-icon{width:32px;height:32px;border-radius:8px;background:var(--text);
+  display:flex;align-items:center;justify-content:center}
+.logo-icon svg{width:18px;height:18px}
+.logo h1{font-size:15px;font-weight:700;letter-spacing:5px;color:var(--text);text-transform:uppercase}
+.logo p{color:var(--text-3);font-size:13px;margin-top:4px;font-weight:400;line-height:1.5}
+
+/* ── Messages ── */
+.msg{padding:12px 16px;border-radius:12px;margin-bottom:20px;font-size:13px;font-weight:500;
+  border:1px solid transparent;display:flex;align-items:center;gap:10px;line-height:1.4}
+.msg svg{flex-shrink:0;width:16px;height:16px}
+.msg.error{background:rgba(248,113,113,.06);color:var(--err);border-color:rgba(248,113,113,.12)}
+.msg.info{background:rgba(96,165,250,.06);color:var(--info);border-color:rgba(96,165,250,.12)}
+.msg.success{background:rgba(74,222,128,.06);color:var(--ok);border-color:rgba(74,222,128,.12)}
+
+/* ── Form ── */
+.field{margin-bottom:20px}
+label{display:block;font-size:13px;color:var(--text-2);margin-bottom:8px;font-weight:500}
+input[type="text"],input[type="password"]{
+  width:100%;padding:12px 16px;border:1px solid var(--border);
+  border-radius:12px;background:var(--surface-2);color:var(--text);font-size:14px;
+  font-family:'Inter',sans-serif;outline:none;transition:all .2s;-webkit-appearance:none}
+input:focus{border-color:var(--text-3);background:rgba(39,39,42,.8)}
+input::placeholder{color:var(--text-3)}
+button[type="submit"]{width:100%;padding:14px;border:none;border-radius:12px;font-size:14px;
+  font-weight:600;cursor:pointer;margin-top:8px;font-family:'Inter',sans-serif;
+  background:var(--text);color:var(--bg);transition:all .15s}
+button[type="submit"]:hover{opacity:.9;transform:translateY(-1px)}
+button[type="submit"]:active{transform:scale(.98);opacity:.85}
+.back-link{display:block;text-align:center;margin-top:20px;color:var(--text-3);
+  font-size:13px;text-decoration:none;font-weight:500;transition:color .2s}
+.back-link:hover{color:var(--text)}
+
+/* ── Footer ── */
+.card-footer{margin-top:32px;padding-top:20px;border-top:1px solid var(--border);
+  text-align:center;color:var(--text-3);font-size:11px;letter-spacing:.3px}
+</style>
+</head>
+<body>
+<div class="glow glow-1"></div>
+<div class="glow glow-2"></div>
+<div class="card">
+  <div class="logo">
+    <div class="logo-mark">
+      <div class="logo-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#09090b" stroke-width="2.5" stroke-linecap="round">
+          <circle cx="12" cy="12" r="2"/><path d="M12 2a10 10 0 0 1 10 10"/><path d="M12 6a6 6 0 0 1 6 6"/>
+        </svg>
+      </div>
+      <h1>Radar</h1>
+    </div>
+    {% if change_password %}<p>Смена пароля учётной записи</p>
+    {% else %}<p>Система предиктивного мониторинга</p>{% endif %}
+  </div>
+
+  {% if error %}
+  <div class="msg error">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+    {{ error }}
+  </div>
+  {% endif %}
+  {% if success %}
+  <div class="msg success">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+    {{ success }}
+  </div>
+  {% endif %}
+
+  {% if change_password %}
+    {% if must_change %}<div class="msg info">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+      Необходимо сменить пароль по умолчанию
+    </div>{% endif %}
+    <form method="post" action="/change_password">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+      <div class="field"><label>Текущий пароль</label>
+      <input type="password" name="old_password" required autofocus autocomplete="current-password"/></div>
+      <div class="field"><label>Новый пароль</label>
+      <input type="password" name="new_password" required minlength="8" autocomplete="new-password"/></div>
+      <div class="field"><label>Подтверждение</label>
+      <input type="password" name="confirm_password" required autocomplete="new-password"/></div>
+      <button type="submit">Сменить пароль</button>
+    </form>
+    {% if not must_change %}<a href="/" class="back-link">Вернуться</a>{% endif %}
+  {% else %}
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+      <div class="field"><label>Логин</label>
+      <input type="text" name="username" required autofocus maxlength="64" autocomplete="username" placeholder="admin"/></div>
+      <div class="field"><label>Пароль</label>
+      <input type="password" name="password" required maxlength="256" autocomplete="current-password" placeholder=""/></div>
+      <button type="submit">Войти</button>
+    </form>
+  {% endif %}
+
+  <div class="card-footer">RADAR Predictive Monitoring System</div>
+</div>
+</body>
+</html>
