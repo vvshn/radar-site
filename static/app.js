@@ -39,6 +39,46 @@
 
   function $(id) { return document.getElementById(id); }
 
+  // ── Theme toggle ──────────────────────────────────────────────────────────
+
+  function getPreferredTheme() {
+    try { var s = localStorage.getItem('radar_theme'); if (s) return s; } catch (e) {}
+    return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  }
+
+  function setTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    try { localStorage.setItem('radar_theme', theme); } catch (e) {}
+    var meta = $('themeColorMeta');
+    if (meta) meta.content = theme === 'light' ? '#f5f5f7' : '#09090b';
+  }
+
+  function bindThemeToggle() {
+    var btn = $('themeToggle');
+    if (btn) {
+      btn.addEventListener('click', function () {
+        var cur = document.documentElement.getAttribute('data-theme');
+        setTheme(cur === 'light' ? 'dark' : 'light');
+        if (navigator.vibrate) navigator.vibrate(10);
+      });
+    }
+    window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', function (e) {
+      try { if (!localStorage.getItem('radar_theme')) setTheme(e.matches ? 'light' : 'dark'); } catch (err) {}
+    });
+  }
+
+  // ── Skeleton management ───────────────────────────────────────────────────
+
+  var firstDataReceived = false;
+
+  function hideSkeletons() {
+    if (firstDataReceived) return;
+    firstDataReceived = true;
+    document.querySelectorAll('.skeleton').forEach(function (el) { el.style.display = 'none'; });
+    var svg = $('healthSvg');
+    if (svg) svg.style.display = '';
+  }
+
   // ── Toast вместо alert() ───────────────────────────────────────────────────
 
   let toastContainer = null;
@@ -325,6 +365,7 @@
   }
 
   function updateUI(d) {
+    hideSkeletons();
     const h = d.health;
     const hv = $('healthVal');
     hv.textContent = h.toFixed(1);
@@ -602,6 +643,7 @@
   // ── INIT ───────────────────────────────────────────────────────────────────
 
   function init() {
+    bindThemeToggle();
     bindNav();
     bindChartTabs();
     initCharts();
