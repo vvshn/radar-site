@@ -23,10 +23,13 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
+import base64
+import hashlib
 import bcrypt
 from flask import (Flask, Response, jsonify, redirect, render_template,
                    request, send_file, session, stream_with_context, url_for)
 from flask_wtf.csrf import CSRFProtect
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from anomaly_detector import AlertLevel, AnomalyDetector
 from data_simulator import PumpSimulator
@@ -40,6 +43,32 @@ from push_manager import (
 )
 
 import config as cfg
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# bcrypt helpers (с защитой от 72-байтного усечения)
+#
+# bcrypt алгоритмически усекает входной пароль до 72 байт. Это создаёт две
+# проблемы: пароли, отличающиеся только хвостом, считаются одинаковыми, и
+# пароли, содержащие \x00, могут полностью игнорироваться. Pre-hash через
+# SHA-256 + base64 разворачивает любой пароль в фиксированные 44 байта без
+# нулевых байтов.
+# ─────────────────────────────────────────────────────────────────────────────
+def _bcrypt_prehash(password: str) -> bytes:
+    digest = hashlib.sha256(password.encode("utf-8")).digest()
+    return base64.b64encode(digest)
+
+
+def hash_password(password: str) -> str:
+    return bcrypt.hashpw(_bcrypt_prehash(password), bcrypt.gensalt(cfg.BCRYPT_ROUNDS)).decode()
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    try:
+        return bcrypt.checkpw(_bcrypt_prehash(password), stored_hash.encode())
+    except (ValueError, TypeError):
+        return False
+
 
 try:
     from reportlab.lib import colors
@@ -61,9 +90,22 @@ logger = logging.getLogger(__name__)
 app = Flask(__name__)
 csrf = CSRFProtect(app)
 
+# При работе за reverse proxy ProxyFix корректно подставляет remote_addr и
+# protocol из заголовков X-Forwarded-*. Без него ручной парсинг X-Forwarded-For
+# тривиально подделывается → обход брутфорс-защиты.
+if cfg.TRUST_PROXY:
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+
 
 def _load_secret_key() -> str:
-    """SECRET_KEY: env > файл > сгенерировать."""
+    """
+    SECRET_KEY: env > файл > сгенерировать.
+
+    Если сохранить сгенерированный ключ на диск не удалось — это критическая
+    ситуация: каждый рестарт даст новый ключ, что инвалидирует все сессии и
+    CSRF-токены. В production падаем с ошибкой, чтобы оператор это заметил.
+    Для разработки разрешено эфемерное поведение через FLASK_ENV=development.
+    """
     env_key = os.getenv("SECRET_KEY", "").strip()
     if env_key:
         return env_key
@@ -78,7 +120,14 @@ def _load_secret_key() -> str:
             f.write(key)
         os.chmod(cfg.SECRET_KEY_FILE, 0o600)
     except OSError as e:
-        logger.warning("Не удалось сохранить SECRET_KEY в файл: %s", e)
+        if os.getenv("FLASK_ENV", "").lower() == "development":
+            logger.warning("Не удалось сохранить SECRET_KEY в файл: %s", e)
+        else:
+            raise RuntimeError(
+                f"SECRET_KEY невозможно сохранить в {cfg.SECRET_KEY_FILE}: {e}. "
+                "Установите SECRET_KEY через переменную окружения или дайте "
+                "процессу права на запись в указанный путь."
+            ) from e
     return key
 
 
@@ -118,6 +167,16 @@ def _clear_attempts(ip: str) -> None:
         _login_attempts.pop(ip, None)
 
 
+def _purge_login_attempts() -> None:
+    """Очистка устаревших записей брутфорс-защиты (защита от memory-leak)."""
+    cutoff = time.time() - cfg.LOCKOUT_SECONDS
+    with _login_lock:
+        for ip in list(_login_attempts.keys()):
+            _login_attempts[ip] = [t for t in _login_attempts[ip] if t > cutoff]
+            if not _login_attempts[ip]:
+                del _login_attempts[ip]
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Users
 # ─────────────────────────────────────────────────────────────────────────────
@@ -130,40 +189,67 @@ _users_lock = threading.Lock()
 
 
 def _load_users() -> dict:
-    if not os.path.exists(cfg.USERS_FILE):
-        # users.json создаётся через init_users.py — здесь только инициализация на лету
-        from init_users import create_default_users
-        create_default_users()
+    """
+    Загружает users.json. НЕ создаёт пользователей по умолчанию — это
+    исключительно ответственность init_users.py (запускается администратором
+    при первоначальной настройке). Иначе при потерянном файле приложение
+    молча восстановит дефолтные пароли, что является security incident.
+    """
     with _users_lock:
-        with open(cfg.USERS_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
+        try:
+            with open(cfg.USERS_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except FileNotFoundError:
+            logger.error(
+                "users.json не найден по пути %s. "
+                "Запустите `python init_users.py` для инициализации.",
+                cfg.USERS_FILE,
+            )
+            return {}
+        except (json.JSONDecodeError, OSError) as e:
+            logger.error("Ошибка чтения users.json: %s", e)
+            return {}
 
 
 def _save_users(users: dict) -> None:
+    """
+    Атомарная запись users.json: пишем во временный файл и переименовываем.
+    Это защищает от потери файла при сбое в середине записи и от
+    одновременного чтения частично записанных данных другим потоком.
+    """
     with _users_lock:
-        with open(cfg.USERS_FILE, "w", encoding="utf-8") as f:
-            json.dump(users, f, ensure_ascii=False, indent=2)
+        tmp_path = cfg.USERS_FILE + ".tmp"
         try:
-            os.chmod(cfg.USERS_FILE, 0o600)
-        except OSError:
-            pass
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(users, f, ensure_ascii=False, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            try:
+                os.chmod(tmp_path, 0o600)
+            except OSError:
+                pass
+            os.replace(tmp_path, cfg.USERS_FILE)
+        except OSError as e:
+            logger.error("Не удалось сохранить users.json: %s", e)
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+            raise
 
 
 # Константный bcrypt-хэш для защиты от timing-атак при несуществующем юзере
-_DUMMY_HASH = bcrypt.hashpw(b"dummy-password", bcrypt.gensalt(cfg.BCRYPT_ROUNDS))
+_DUMMY_HASH = hash_password("dummy-password")
 
 
 def _verify_user(username: str, password: str) -> Optional[dict]:
     users = _load_users()
     user = users.get(username)
-    try:
-        if user:
-            ok = bcrypt.checkpw(password.encode(), user["password"].encode())
-        else:
-            # Симулируем работу bcrypt для постоянного времени ответа
-            bcrypt.checkpw(password.encode(), _DUMMY_HASH)
-            return None
-    except (ValueError, TypeError):
+    if user:
+        ok = verify_password(password, user["password"])
+    else:
+        # Симулируем работу bcrypt для постоянного времени ответа
+        verify_password(password, _DUMMY_HASH)
         return None
     if not ok:
         return None
@@ -188,8 +274,7 @@ def _safe_next_url(u: str) -> str:
 
 
 def _get_client_ip() -> str:
-    if cfg.TRUST_PROXY and request.headers.get("X-Forwarded-For"):
-        return request.headers["X-Forwarded-For"].split(",")[0].strip()
+    # ProxyFix уже подменил remote_addr на корректный, если TRUST_PROXY включён
     return request.remote_addr or "unknown"
 
 
@@ -233,13 +318,19 @@ def add_security_headers(response):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["X-XSS-Protection"] = "1; mode=block"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    # CSP без unsafe-inline для script-src — весь JS вынесен в /static/app.js.
+    # style-src: 'unsafe-inline' оставлен только для inline `style="..."` атрибутов
+    # на SVG/иконках; chartjs с CDN разрешён script-src.
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'; "
+        "script-src 'self' https://cdn.jsdelivr.net; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "connect-src 'self'; "
         "img-src 'self' data:; "
-        "font-src 'self' https://cdn.jsdelivr.net https://fonts.gstatic.com"
+        "font-src 'self' https://cdn.jsdelivr.net https://fonts.gstatic.com; "
+        "frame-ancestors 'none'; "
+        "base-uri 'self'; "
+        "form-action 'self'"
     )
     if app.config.get("SESSION_COOKIE_SECURE"):
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
@@ -299,6 +390,7 @@ _session_start = time.time()
 _alert_counts  = {l.value: 0 for l in AlertLevel}
 _initialized   = False
 _init_lock     = threading.Lock()
+_worker_threads: List[threading.Thread] = []
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -342,6 +434,11 @@ def _cleanup_db() -> None:
                     logger.info("[cleanup] Удалено %d записей", deleted)
         except Exception as e:
             logger.error("[cleanup] %s", e)
+        # Очистка брутфорс-защиты от устаревших IP
+        try:
+            _purge_login_attempts()
+        except Exception as e:
+            logger.error("[cleanup] login_attempts: %s", e)
         _stop_event.wait(cfg.DB_CLEANUP_INTERVAL)
 
 
@@ -363,14 +460,21 @@ def _init_simulator(failure_mode: str = "bearing", degradation_rate: float = 0.0
                f"Ps={d.get('suction_pressure', 0):.2f}, I={d.get('current', 0):.2f}")
         log_event(r.alert_level.value, msg)
         if r.alert_level in (AlertLevel.CRITICAL, AlertLevel.FAILURE):
-            try:
-                send_push_to_all(
-                    title=f"\U0001f6a8 {r.alert_level.value}",
-                    body=f"Health: {r.health:.1f}\n{msg}",
-                    tag=f"radar-{r.alert_level.name.lower()}",
-                )
-            except Exception as e:
-                logger.warning("[push] %s", e)
+            # pywebpush — синхронные HTTP-запросы (один на каждого подписчика).
+            # Запускать их в data-loop недопустимо: 100 подписчиков × 200мс
+            # заморозят поток обработки данных на 20 секунд. Выполняем в
+            # отдельном потоке-«fire-and-forget».
+            title = f"\U0001f6a8 {r.alert_level.value}"
+            body = f"Health: {r.health:.1f}\n{msg}"
+            tag = f"radar-{r.alert_level.name.lower()}"
+
+            def _push_worker():
+                try:
+                    send_push_to_all(title=title, body=body, tag=tag)
+                except Exception as e:
+                    logger.warning("[push] %s", e)
+
+            threading.Thread(target=_push_worker, daemon=True, name="PushSend").start()
 
     _system.add_alert_callback(db_cb)
 
@@ -390,51 +494,63 @@ def _register_bot_commands() -> None:
         return
 
     def status_cb() -> str:
+        from telegram_bot import md2_escape
         with _lock:
             if not _history:
-                return "\u26a0\ufe0f Данных пока нет"
+                return md2_escape("\u26a0\ufe0f Данных пока нет")
             last = _history[-1]
         return (
-            f"*Статус ЦН-1000*\n"
-            f"\U0001f550 {last[0]}\n"
-            f"\U0001f4ca Состояние: `{last[6]:.1f}` / 100\n"
-            f"\u26a1 Статус: `{last[7]}`\n"
-            f"\u3030\ufe0f Вибрация: `{last[1]:.3f}` мм/с\n"
-            f"\U0001f321 Температура: `{last[2]:.1f}` °C\n"
-            f"\U0001f535 Давл.нагн: `{last[3]:.2f}` бар\n"
-            f"\U0001f535 Давл.всас: `{last[4]:.2f}` бар\n"
-            f"\u26a1 Ток: `{last[5]:.2f}` А"
+            f"*Статус ЦН\\-1000*\n"
+            f"\U0001f550 {md2_escape(last[0])}\n"
+            f"\U0001f4ca Состояние: `{md2_escape(f'{last[6]:.1f}')}` / 100\n"
+            f"\u26a1 Статус: `{md2_escape(last[7])}`\n"
+            f"\u3030\ufe0f Вибрация: `{md2_escape(f'{last[1]:.3f}')}` мм/с\n"
+            f"\U0001f321 Температура: `{md2_escape(f'{last[2]:.1f}')}` °C\n"
+            f"\U0001f535 Давл\\.нагн: `{md2_escape(f'{last[3]:.2f}')}` бар\n"
+            f"\U0001f535 Давл\\.всас: `{md2_escape(f'{last[4]:.2f}')}` бар\n"
+            f"\u26a1 Ток: `{md2_escape(f'{last[5]:.2f}')}` А"
         )
 
     def health_cb() -> str:
+        from telegram_bot import md2_escape
         with _lock:
             if not _history:
-                return "\u26a0\ufe0f Данных пока нет"
+                return md2_escape("\u26a0\ufe0f Данных пока нет")
             last = _history[-1]
-            pred = last[9]
-        pred_str = f"\u23f3 Прогноз: `{pred}` ч" if pred else "\u2705 Отказ не прогнозируется"
-        return f"*Индекс состояния*\n\U0001f4ca `{last[6]:.1f}` / 100\n{pred_str}"
+            pred = last[9]   # prediction_hours
+        if pred is not None:
+            pred_str = f"\u23f3 Прогноз: `{md2_escape(f'{pred:.2f}')}` ч"
+        else:
+            pred_str = md2_escape("\u2705 Отказ не прогнозируется")
+        return (f"*Индекс состояния*\n"
+                f"\U0001f4ca `{md2_escape(f'{last[6]:.1f}')}` / 100\n{pred_str}")
 
     def events_cb() -> str:
+        from telegram_bot import md2_escape
         try:
             with get_db() as cur:
                 cur.execute("SELECT time, type, message FROM events ORDER BY id DESC LIMIT 5")
                 rows = cur.fetchall()
             if not rows:
-                return "\u2705 Событий нет"
+                return md2_escape("\u2705 Событий нет")
             lines = ["*Последние события:*"]
             for r in rows:
-                lines.append(f"`{r['time']}` [{r['type']}] {r['message']}")
+                lines.append(
+                    f"`{md2_escape(r['time'])}` "
+                    f"\\[{md2_escape(r['type'])}\\] "
+                    f"{md2_escape(r['message'])}"
+                )
             return "\n".join(lines)
         except Exception as e:
             logger.error("[bot] %s", e)
-            return "\u26a0\ufe0f Ошибка чтения"
+            return md2_escape("\u26a0\ufe0f Ошибка чтения")
 
     def reset_cb() -> str:
+        from telegram_bot import md2_escape
         if _system:
             _system.detector.reset()
-            return "\U0001f504 Детектор сброшен"
-        return "\u26a0\ufe0f Система не инициализирована"
+            return md2_escape("\U0001f504 Детектор сброшен")
+        return md2_escape("\u26a0\ufe0f Система не инициализирована")
 
     _bot.register(status=status_cb, health=health_cb, events=events_cb, reset=reset_cb)
 
@@ -444,6 +560,10 @@ def _register_bot_commands() -> None:
 # ─────────────────────────────────────────────────────────────────────────────
 def _broadcast(data: dict) -> None:
     msg  = f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
+    overflow_event = (
+        f"event: overflow\n"
+        f"data: {json.dumps({'reason': 'slow_client'})}\n\n"
+    )
     dead = []
     with _sse_lock:
         queues = list(_sse_queues)
@@ -451,7 +571,23 @@ def _broadcast(data: dict) -> None:
         try:
             qq.put_nowait(msg)
         except queue.Full:
-            dead.append(qq)
+            # Очередь клиента переполнена → клиент медленнее, чем поток данных.
+            # Drainаем половину буфера и помещаем явное событие overflow,
+            # чтобы фронтенд мог честно показать "соединение перегружено"
+            # вместо молчаливой потери данных.
+            drained = 0
+            try:
+                while drained < qq.maxsize // 2:
+                    qq.get_nowait()
+                    drained += 1
+            except queue.Empty:
+                pass
+            try:
+                qq.put_nowait(overflow_event)
+                qq.put_nowait(msg)
+            except queue.Full:
+                dead.append(qq)
+            logger.warning("[sse] клиентская очередь переполнена, drained=%d", drained)
     if dead:
         with _sse_lock:
             for qq in dead:
@@ -459,6 +595,7 @@ def _broadcast(data: dict) -> None:
                     _sse_queues.remove(qq)
                 except ValueError:
                     pass
+            logger.warning("[sse] удалено %d мёртвых очередей", len(dead))
 
 
 def _data_loop() -> None:
@@ -476,7 +613,7 @@ def _data_loop() -> None:
                 now,
                 data["vibration"], data["temperature"],
                 data["pressure"], data["suction_pressure"], data["current"],
-                r.health, r.alert_level.value, r.if_score, r.prediction_steps,
+                r.health, r.alert_level.value, r.if_score, r.prediction_hours,
             )
             with _lock:
                 _history.append(row)
@@ -485,7 +622,7 @@ def _data_loop() -> None:
                 "temperature": data["temperature"], "pressure": data["pressure"],
                 "suction_pressure": data["suction_pressure"], "current": data["current"],
                 "health": r.health, "status": r.alert_level.value,
-                "if_score": r.if_score, "prediction": r.prediction_steps,
+                "if_score": r.if_score, "prediction_hours": r.prediction_hours,
                 "degradation": _simulator.degradation_level, "z_scores": r.z_scores,
             })
             db_counter += 1
@@ -519,35 +656,62 @@ def init_app(failure_mode: str = "bearing", degradation_rate: float = 0.0004,
         app.config["SESSION_COOKIE_SECURE"] = not http_mode
         init_schema()                        # database.py — пул + таблицы
         _init_simulator(failure_mode, degradation_rate)
-        threading.Thread(target=_data_loop, daemon=True, name="DataLoop").start()
-        threading.Thread(target=_cleanup_db, daemon=True, name="DBCleanup").start()
+        t1 = threading.Thread(target=_data_loop, daemon=True, name="DataLoop")
+        t2 = threading.Thread(target=_cleanup_db, daemon=True, name="DBCleanup")
+        t1.start(); t2.start()
+        _worker_threads.extend([t1, t2])
         _initialized = True
         logger.info("Приложение инициализировано (http_mode=%s)", http_mode)
 
 
 def shutdown() -> None:
+    """Корректная остановка: сигнал → ожидание потоков → закрытие пула."""
     _stop_event.set()
     if _bot:
         _bot.stop()
+    # Ждём завершения фоновых потоков, чтобы не закрыть пул, пока они держат соединение
+    for t in _worker_threads:
+        if t.is_alive():
+            t.join(timeout=5)
+    # Закрываем все SSE очереди
+    with _sse_lock:
+        for qq in list(_sse_queues):
+            try:
+                qq.put_nowait("event: close\ndata: shutdown\n\n")
+            except queue.Full:
+                pass
+        _sse_queues.clear()
     close_pool()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Helpers
 # ─────────────────────────────────────────────────────────────────────────────
-def _predict_rul(health_values: List[float]) -> str:
+def _predict_rul(health_values: List[float]) -> dict:
+    """
+    Прогноз остаточного ресурса по сглаженной серии health.
+
+    Возвращает структуру со status:
+        ok            — есть прогноз (hours указано)
+        insufficient  — мало точек
+        stable        — деградации нет (slope ≥ 0)
+    """
     n = len(health_values)
     if n < 10:
-        return "Недостаточно данных"
+        return {"status": "insufficient", "hours": None, "label": "Недостаточно данных"}
     x_mean = (n - 1) / 2
     y_mean = sum(health_values) / n
     num = sum((i - x_mean) * (y - y_mean) for i, y in enumerate(health_values))
     den = sum((i - x_mean) ** 2 for i in range(n))
     if den == 0 or num >= 0:
-        return "Износ не наблюдается"
-    slope = num / den
-    steps = -health_values[-1] / slope
-    return f"≈ {round(steps, 1)} ч"
+        return {"status": "stable", "hours": None, "label": "Износ не наблюдается"}
+    slope_per_step = num / den   # health/шаг
+    if health_values[-1] <= 0:
+        return {"status": "ok", "hours": 0.0, "label": "≈ 0 ч"}
+    steps_to_zero = -health_values[-1] / slope_per_step
+    # шаг данных в _history = 1 секунда (DB_WRITE_INTERVAL не влияет на in-memory)
+    hours = round(steps_to_zero / 3600.0, 2)
+    return {"status": "ok", "hours": hours, "label": f"≈ {hours} ч"}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -616,9 +780,7 @@ def change_password():
         else:
             users = _load_users()
             if username in users:
-                users[username]["password"] = bcrypt.hashpw(
-                    new_pass.encode(), bcrypt.gensalt(cfg.BCRYPT_ROUNDS)
-                ).decode()
+                users[username]["password"] = hash_password(new_pass)
                 users[username]["must_change_password"] = False
                 _save_users(users)
                 session["must_change_password"] = False
@@ -630,7 +792,7 @@ def change_password():
                            must_change=session.get("must_change_password", False))
 
 
-@app.route("/logout")
+@app.route("/logout", methods=["POST"])
 def logout():
     log_audit(session.get("username", "—"), _get_client_ip(), True, "выход")
     session.clear()
@@ -692,6 +854,7 @@ def api_data():
         return jsonify({"status": "no_data"})
     last = snapshot[-1]
     hl   = [r[6] for r in snapshot]
+    rul  = _predict_rul(hl)
     return jsonify({
         "time": [r[0] for r in snapshot],
         "vibration": [r[1] for r in snapshot],
@@ -699,7 +862,10 @@ def api_data():
         "pressure": [r[3] for r in snapshot],
         "suction_pressure": [r[4] for r in snapshot],
         "current": [r[5] for r in snapshot],
-        "health": hl, "status": last[7], "rul": _predict_rul(hl),
+        "health": hl, "status": last[7],
+        "rul_status": rul["status"],
+        "rul_hours": rul["hours"],
+        "rul_label": rul["label"],
         "degradation": _simulator.degradation_level if _simulator else 0,
     })
 
@@ -771,7 +937,7 @@ def report():
             [p("Параметр"), p("Значение")],
             [p("Индекс состояния"), p(f"{last[6]:.1f} / 100")],
             [p("Статус"), p(last[7])],
-            [p("Прогноз ресурса"), p(_predict_rul(hl))],
+            [p("Прогноз ресурса"), p(_predict_rul(hl)["label"])],
             [p("Вибрация (мм/с)"), p(f"{last[1]:.3f}")],
             [p("Температура (°C)"), p(f"{last[2]:.1f}")],
             [p("Давл. нагн. (бар/МПа)"), p(f"{last[3]:.2f} / {last[3]/10:.3f}")],
@@ -812,7 +978,7 @@ def report():
                      mimetype="application/pdf")
 
 
-@app.route("/test_alert")
+@app.route("/test_alert", methods=["POST"])
 @requires_permission("test_alert")
 def test_alert():
     msg = "\u26a0\ufe0f Тестовое оповещение: Health=28, V=6.1, T=95"
@@ -831,9 +997,11 @@ def service_worker():
     }
 
 
-@app.route("/pwa/icon/<int:size>")
-def pwa_icon(size):
-    size  = max(32, min(size, 1024))
+_pwa_icon_cache: Dict[int, bytes] = {}
+_pwa_icon_lock = threading.Lock()
+
+
+def _render_pwa_icon(size: int) -> bytes:
     fig_s = size / 100
     fig, ax = plt.subplots(figsize=(fig_s, fig_s), dpi=100)
     ax.set_xlim(0, 1); ax.set_ylim(0, 1); ax.set_aspect("equal"); ax.axis("off")
@@ -849,8 +1017,21 @@ def pwa_icon(size):
     plt.savefig(icon_buf, format="png", bbox_inches="tight", pad_inches=0,
                 facecolor="#0f172a", dpi=100)
     plt.close(fig)
-    icon_buf.seek(0)
-    return send_file(icon_buf, mimetype="image/png", max_age=86400)
+    return icon_buf.getvalue()
+
+
+@app.route("/pwa/icon/<int:size>")
+def pwa_icon(size):
+    size = max(32, min(size, 1024))
+    # matplotlib-рендер занимает ~80мс на иконку. Браузеры запрашивают иконки
+    # на каждом старте PWA — кешируем результат в памяти процесса.
+    with _pwa_icon_lock:
+        png = _pwa_icon_cache.get(size)
+    if png is None:
+        png = _render_pwa_icon(size)
+        with _pwa_icon_lock:
+            _pwa_icon_cache[size] = png
+    return send_file(BytesIO(png), mimetype="image/png", max_age=86400)
 
 
 @app.route("/api/push/key")

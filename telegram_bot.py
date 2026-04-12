@@ -15,9 +15,19 @@ telegram_bot.py — двусторонний Telegram-бот.
 
 import logging
 import os
+import re
 import threading
 import time
 from typing import Callable, Dict, Optional
+
+
+_MD2_SPECIAL = r'_*[]()~`>#+-=|{}.!\\'
+_MD2_RE = re.compile('([' + re.escape(_MD2_SPECIAL) + '])')
+
+
+def md2_escape(text) -> str:
+    """Экранирование для Telegram MarkdownV2."""
+    return _MD2_RE.sub(r'\\\1', str(text))
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +60,7 @@ class TelegramBot:
         self._base_url       = f"https://api.telegram.org/bot{token}"
         self._offset:  int   = 0
         self._running: bool  = False
+        self._stop_event     = threading.Event()
         self._thread:  Optional[threading.Thread] = None
 
         self._on_status:  Optional[Callable[[], str]] = None
@@ -88,12 +99,14 @@ class TelegramBot:
         if self._running:
             return
         self._running = True
+        self._stop_event.clear()
         self._thread  = threading.Thread(target=self._poll_loop, daemon=True, name="TelegramBot")
         self._thread.start()
         logger.info("Telegram бот запущен")
 
     def stop(self, timeout: float = 5.0) -> None:
         self._running = False
+        self._stop_event.set()
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=timeout)
 
@@ -102,9 +115,9 @@ class TelegramBot:
         if not target:
             logger.debug("Telegram: некуда слать алерт (chat_id не задан)")
             return False
-        return self._send(target, f"🚨 *АЛЕРТ*\n\n{text}", parse_mode="Markdown")
+        return self._send(target, f"🚨 *АЛЕРТ*\n\n{text}", parse_mode="MarkdownV2")
 
-    def _send(self, chat_id: str, text: str, parse_mode: str = "Markdown") -> bool:
+    def _send(self, chat_id: str, text: str, parse_mode: str = "MarkdownV2") -> bool:
         if not _REQUESTS_AVAILABLE:
             return False
         try:
@@ -126,10 +139,10 @@ class TelegramBot:
                     self._handle_update(update)
             except _requests.RequestException as exc:
                 logger.warning("Telegram poll error: %s", exc)
-                time.sleep(5)
+                self._stop_event.wait(5)
             except Exception:
                 logger.exception("Telegram unexpected error")
-                time.sleep(5)
+                self._stop_event.wait(5)
 
     def _get_updates(self) -> list:
         try:
@@ -174,17 +187,17 @@ class TelegramBot:
         if cmd in ("/help", "/start"):
             lines = ["*Система мониторинга РАДАР*", ""]
             for command, desc in self.COMMANDS.items():
-                lines.append(f"`{command}` — {desc}")
+                lines.append(f"`{md2_escape(command)}` — {md2_escape(desc)}")
             return "\n".join(lines)
         if cmd == "/status":
-            return self._on_status() if self._on_status else "⚠️ Нет данных"
+            return self._on_status() if self._on_status else md2_escape("⚠️ Нет данных")
         if cmd == "/health":
-            return self._on_health() if self._on_health else "⚠️ Нет данных"
+            return self._on_health() if self._on_health else md2_escape("⚠️ Нет данных")
         if cmd == "/events":
-            return self._on_events() if self._on_events else "⚠️ Нет событий"
+            return self._on_events() if self._on_events else md2_escape("⚠️ Нет событий")
         if cmd == "/reset":
-            return self._on_reset() if self._on_reset else "⚠️ Функция недоступна"
-        return f"❓ Неизвестная команда: `{text}`\nНапишите /help"
+            return self._on_reset() if self._on_reset else md2_escape("⚠️ Функция недоступна")
+        return md2_escape(f"❓ Неизвестная команда: {text}\nНапишите /help")
 
 
 def create_bot_from_env() -> Optional["TelegramBot"]:
@@ -199,15 +212,22 @@ def make_alert_callback(bot: "TelegramBot"):
     def _cb(record: MonitoringRecord) -> None:
         r = record.report
         d = record.data
-        pred = f"\n⏳ До отказа: ~{r.prediction_steps} ч" if r.prediction_steps else ""
+        vib  = d.get("vibration", 0)
+        temp = d.get("temperature", 0)
+        pres = d.get("pressure", 0)
+        suct = d.get("suction_pressure", 0)
+        curr = d.get("current", 0)
+        pred = ""
+        if r.prediction_hours is not None:
+            pred = "\n⏳ До отказа: ~" + md2_escape(f"{r.prediction_hours:.1f}") + " ч"
         text = (
-            f"*{r.alert_level.value}*\n"
-            f"Health: `{r.health:.1f}`\n"
-            f"Вибрация: `{d.get('vibration', 0):.3f}` мм/с\n"
-            f"Температура: `{d.get('temperature', 0):.1f}` °C\n"
-            f"Давл. нагнетания: `{d.get('pressure', 0):.2f}` бар\n"
-            f"Давл. всасывания: `{d.get('suction_pressure', 0):.2f}` бар\n"
-            f"Ток: `{d.get('current', 0):.2f}` А"
+            f"*{md2_escape(r.alert_level.value)}*\n"
+            f"Health: `{md2_escape(f'{r.health:.1f}')}`\n"
+            f"Вибрация: `{md2_escape(f'{vib:.3f}')}` мм/с\n"
+            f"Температура: `{md2_escape(f'{temp:.1f}')}` °C\n"
+            f"Давл\\. нагнетания: `{md2_escape(f'{pres:.2f}')}` бар\n"
+            f"Давл\\. всасывания: `{md2_escape(f'{suct:.2f}')}` бар\n"
+            f"Ток: `{md2_escape(f'{curr:.2f}')}` А"
             f"{pred}"
         )
         bot.send_alert(text)

@@ -1,0 +1,632 @@
+/*
+ * RADAR — клиентский код дашборда.
+ * Вынесен из шаблона index.html, чтобы убрать unsafe-inline из CSP и
+ * чтобы статические ассеты могли кешироваться браузером.
+ */
+
+(function () {
+  'use strict';
+
+  const MAX_PTS = 120;
+  const RING_CIRC = 477.5;
+  const DESKTOP_QUERY = '(min-width: 960px)';
+  const desktopMql = window.matchMedia(DESKTOP_QUERY);
+
+  // ── Утилиты ────────────────────────────────────────────────────────────────
+
+  /**
+   * HTML-escape строки. Без неё пользовательские поля (username, audit reason)
+   * через innerHTML дают XSS — атакующий может зарегистрировать пользователя
+   * вида `<script>` и при просмотре аудит-лога получить выполнение JS.
+   */
+  function escapeHtml(value) {
+    if (value === null || value === undefined) return '';
+    const str = String(value);
+    return str
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function getCSRF() {
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    if (meta) return meta.getAttribute('content') || '';
+    const m = document.cookie.match(/csrf_token=([^;]+)/);
+    return m ? decodeURIComponent(m[1]) : '';
+  }
+
+  function $(id) { return document.getElementById(id); }
+
+  // ── Toast вместо alert() ───────────────────────────────────────────────────
+
+  let toastContainer = null;
+
+  function ensureToastContainer() {
+    if (toastContainer) return toastContainer;
+    toastContainer = document.createElement('div');
+    toastContainer.className = 'toast-container';
+    toastContainer.setAttribute('role', 'status');
+    toastContainer.setAttribute('aria-live', 'polite');
+    document.body.appendChild(toastContainer);
+    return toastContainer;
+  }
+
+  /**
+   * Показывает неблокирующее уведомление вместо alert().
+   * alert() блокирует UI-поток (особенно неприятно с открытым SSE-стримом)
+   * и плохо смотрится в PWA на iOS.
+   */
+  function toast(message, kind, timeout) {
+    const c = ensureToastContainer();
+    const el = document.createElement('div');
+    el.className = 'toast toast-' + (kind || 'info');
+    el.textContent = message;
+    c.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transition = 'opacity .2s';
+      setTimeout(() => el.remove(), 220);
+    }, timeout || 3500);
+  }
+
+  // ── NAV ────────────────────────────────────────────────────────────────────
+
+  function activatePage(pageId) {
+    document.querySelectorAll('.nav-item').forEach(n => {
+      const isActive = n.dataset.page === pageId;
+      n.classList.toggle('active', isActive);
+      n.setAttribute('aria-current', isActive ? 'page' : 'false');
+    });
+    document.querySelectorAll('.page').forEach(p => {
+      p.classList.toggle('active', p.id === pageId);
+    });
+    if (pageId === 'pageEvents') fetchEvents();
+  }
+
+  function bindNav() {
+    document.querySelectorAll('.nav-item').forEach(item => {
+      item.addEventListener('click', () => {
+        if (desktopMql.matches) return;
+        activatePage(item.dataset.page);
+      });
+      item.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          item.click();
+        }
+      });
+    });
+  }
+
+  function applyDesktopMode(isDesktop) {
+    if (isDesktop) {
+      document.querySelectorAll('.page').forEach(p => p.classList.add('active'));
+      document.querySelectorAll('.chart-box').forEach(b => { b.style.display = 'block'; });
+    } else {
+      // На мобильном остаётся активной только одна страница
+      document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+      const current = document.querySelector('.nav-item.active');
+      activatePage(current ? current.dataset.page : 'pageDash');
+    }
+    Object.values(charts).forEach(ch => ch && ch.resize());
+  }
+
+  // ── CHART TABS ─────────────────────────────────────────────────────────────
+
+  function bindChartTabs() {
+    document.querySelectorAll('.chart-tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        if (desktopMql.matches) return;
+        document.querySelectorAll('.chart-tab').forEach(t => {
+          t.classList.remove('active');
+          t.setAttribute('aria-selected', 'false');
+        });
+        tab.classList.add('active');
+        tab.setAttribute('aria-selected', 'true');
+        document.querySelectorAll('.chart-box').forEach(b => { b.style.display = 'none'; });
+        const target = $('box_' + tab.dataset.chart);
+        if (target) target.style.display = 'block';
+        const chart = charts[tab.dataset.chart];
+        if (chart) chart.resize();
+      });
+    });
+  }
+
+  // ── CHARTS ─────────────────────────────────────────────────────────────────
+
+  const charts = {};
+  const chartCfg = {
+    vibration:        { label: 'Вибрация (мм/с)',   color: '#f87171' },
+    temperature:      { label: 'Температура (°C)',  color: '#fb923c' },
+    pressure:         { label: 'Давл.нагн. (бар)',  color: '#60a5fa' },
+    suction_pressure: { label: 'Давл.всас. (бар)',  color: '#4ade80' },
+    current:          { label: 'Ток (А)',           color: '#a78bfa' },
+    health:           { label: 'Здоровье',          color: '#67e8f9' },
+  };
+
+  /**
+   * Плагин Chart.js, который рисует вертикальный градиент-заливку
+   * под линией графика. Раньше градиент создавался один раз при initCharts()
+   * — после resize окно меняло высоту, а градиент оставался "сжатым".
+   * beforeDatasetsDraw пересчитывает его на каждый рендер.
+   */
+  const gradientFillPlugin = {
+    id: 'radarGradientFill',
+    beforeDatasetsDraw(chart) {
+      const { ctx, chartArea } = chart;
+      if (!chartArea) return;
+      const ds = chart.data.datasets[0];
+      if (!ds || !ds._radarColor) return;
+      const grad = ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom);
+      grad.addColorStop(0, ds._radarColor + '28');
+      grad.addColorStop(1, ds._radarColor + '00');
+      ds.backgroundColor = grad;
+    },
+  };
+
+  function initCharts() {
+    if (typeof Chart === 'undefined') {
+      console.error('Chart.js не загружен');
+      return;
+    }
+    Chart.register(gradientFillPlugin);
+    Chart.defaults.color = '#a1a1aa';
+    Chart.defaults.font.family = "'Inter',sans-serif";
+    Chart.defaults.font.size = 10;
+
+    const baseOpts = {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      interaction: { intersect: false, mode: 'index' },
+      scales: {
+        x: {
+          display: true,
+          ticks: { maxTicksLimit: 5, font: { family: "'JetBrains Mono',monospace", size: 9 } },
+          grid: { color: 'rgba(255,255,255,.03)' },
+          border: { display: false },
+        },
+        y: {
+          ticks: { font: { family: "'JetBrains Mono',monospace", size: 9 } },
+          grid: { color: 'rgba(255,255,255,.03)' },
+          border: { display: false },
+        },
+      },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: 'rgba(24,24,27,.95)',
+          borderColor: 'rgba(63,63,70,.5)',
+          borderWidth: 1,
+          cornerRadius: 8,
+          padding: 10,
+          titleFont: { weight: '600', family: "'Inter',sans-serif" },
+          bodyFont: { size: 11, family: "'JetBrains Mono',monospace" },
+        },
+      },
+    };
+
+    for (const [key, conf] of Object.entries(chartCfg)) {
+      const el = $('c_' + key);
+      if (!el) continue;
+      const ctx = el.getContext('2d');
+      charts[key] = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: [],
+          datasets: [{
+            label: conf.label,
+            data: [],
+            borderColor: conf.color,
+            borderWidth: 1.5,
+            pointRadius: 0,
+            fill: true,
+            tension: 0.4,
+            _radarColor: conf.color,  // используется gradientFillPlugin
+          }],
+        },
+        options: baseOpts,
+      });
+    }
+  }
+
+  function addPt(chart, label, value) {
+    if (!chart) return;
+    chart.data.labels.push(label);
+    chart.data.datasets[0].data.push(value);
+    if (chart.data.labels.length > MAX_PTS) {
+      chart.data.labels.shift();
+      chart.data.datasets[0].data.shift();
+    }
+    chart.update('none');
+  }
+
+  // ── SSE ────────────────────────────────────────────────────────────────────
+
+  let sse = null;
+  let sseRetry = 0;
+
+  function setConn(state) {
+    const st = $('connStatus');
+    if (!st) return;
+    const dot = '<span class="conn-dot" aria-hidden="true"></span>';
+    if (state === 'ok') {
+      st.innerHTML = dot + 'Online';
+      st.className = 'conn conn-ok';
+    } else if (state === 'overflow') {
+      st.innerHTML = dot + 'Перегрузка';
+      st.className = 'conn conn-warn';
+    } else {
+      st.innerHTML = dot + 'Offline';
+      st.className = 'conn conn-err';
+    }
+  }
+
+  function connectSSE() {
+    if (sse) sse.close();
+    setConn('err');
+    sse = new EventSource('/stream');
+    sse.onopen = () => {
+      sseRetry = 0;
+      setConn('ok');
+    };
+    sse.addEventListener('overflow', () => {
+      setConn('overflow');
+      toast('Соединение перегружено — некоторые точки могли быть пропущены', 'warn');
+    });
+    sse.onmessage = e => {
+      try {
+        const d = JSON.parse(e.data);
+        if (d.type === 'connected') return;
+        updateUI(d);
+      } catch (err) {
+        console.warn('SSE parse:', err);
+      }
+    };
+    sse.onerror = () => {
+      setConn('err');
+      sse.close();
+      sseRetry = Math.min(sseRetry + 1, 6);
+      // Экспоненциальная пауза вместо фиксированных 3с — снижает нагрузку
+      // на сервер при длительном простое.
+      const delay = Math.min(1500 * Math.pow(1.6, sseRetry), 30000);
+      setTimeout(connectSSE, delay);
+    };
+  }
+
+  // ── UPDATE UI ──────────────────────────────────────────────────────────────
+
+  const stColors = {
+    'Норма':         'var(--green)',
+    'Предупреждение':'var(--yellow)',
+    'Критично':      'var(--orange)',
+    'Авария':        'var(--red)',
+  };
+  const stBg = {
+    'Норма':         'var(--green-dim)',
+    'Предупреждение':'var(--yellow-dim)',
+    'Критично':      'var(--orange-dim)',
+    'Авария':        'var(--red-dim)',
+  };
+  const gradColors = {
+    75: ['#4ade80', '#67e8f9'],
+    50: ['#fbbf24', '#fb923c'],
+    25: ['#fb923c', '#f87171'],
+    0:  ['#f87171', '#ef4444'],
+  };
+
+  function hColor(h) {
+    if (h >= 75) return 'var(--green)';
+    if (h >= 50) return 'var(--yellow)';
+    if (h >= 25) return 'var(--orange)';
+    return 'var(--red)';
+  }
+
+  function updateUI(d) {
+    const h = d.health;
+    const hv = $('healthVal');
+    hv.textContent = h.toFixed(1);
+    hv.style.color = hColor(h);
+
+    const offset = RING_CIRC * (1 - h / 100);
+    $('ringFill').setAttribute('stroke-dashoffset', offset);
+    $('ringGlow').setAttribute('stroke-dashoffset', offset);
+
+    const gc = h >= 75 ? gradColors[75]
+      : h >= 50 ? gradColors[50]
+      : h >= 25 ? gradColors[25]
+      : gradColors[0];
+    $('rgStop1').setAttribute('stop-color', gc[0]);
+    $('rgStop2').setAttribute('stop-color', gc[1]);
+
+    const badge = $('statusBadge');
+    badge.textContent = d.status;
+    badge.style.color = stColors[d.status] || 'var(--text)';
+    badge.style.background = stBg[d.status] || 'var(--surface)';
+    badge.style.borderColor = 'transparent';
+    badge.setAttribute('aria-label', 'Статус: ' + d.status);
+
+    // ВАЖНО: бэкенд возвращает prediction_hours, не prediction.
+    // Старый код использовал d.prediction → undefined → "—".
+    const ph = d.prediction_hours;
+    $('predVal').textContent = (ph !== null && ph !== undefined) ? ph + ' ч' : '—';
+    $('degVal').textContent = (d.degradation * 100).toFixed(2) + '%';
+    $('ifVal').textContent = (d.if_score !== undefined) ? d.if_score.toFixed(3) : '—';
+
+    $('vVib').textContent  = d.vibration.toFixed(3);
+    $('vTemp').textContent = d.temperature.toFixed(1);
+    $('vPres').textContent = d.pressure.toFixed(2);
+    $('vSuct').textContent = d.suction_pressure.toFixed(2);
+    $('vCurr').textContent = d.current.toFixed(2);
+
+    addPt(charts.vibration,        d.time, d.vibration);
+    addPt(charts.temperature,      d.time, d.temperature);
+    addPt(charts.pressure,         d.time, d.pressure);
+    addPt(charts.suction_pressure, d.time, d.suction_pressure);
+    addPt(charts.current,          d.time, d.current);
+    addPt(charts.health,           d.time, d.health);
+  }
+
+  // ── EVENTS ─────────────────────────────────────────────────────────────────
+
+  function setEventsState(html) {
+    const el = $('eventsList');
+    if (el) el.innerHTML = html;
+  }
+
+  function eventClass(type) {
+    return ({
+      'Предупреждение': 'ev-warning',
+      'Критично':       'ev-critical',
+      'Авария':         'ev-failure',
+    })[type] || '';
+  }
+
+  function fetchEvents() {
+    setEventsState('<div class="events-loading">Загрузка…</div>');
+    fetch('/api/events')
+      .then(r => {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(events => {
+        if (!Array.isArray(events)) throw new Error('Bad response');
+        if (!events.length) {
+          setEventsState('<div class="events-empty">Событий нет</div>');
+          return;
+        }
+        const html = events.slice(0, 30).map(e => (
+          '<div class="event-item card ' + eventClass(e.type) + '">' +
+            '<div class="ev-head">' +
+              '<span>' + escapeHtml(e.time) + '</span>' +
+              '<span>' + escapeHtml(e.type) + '</span>' +
+            '</div>' +
+            '<div class="ev-body">' + escapeHtml(e.message) + '</div>' +
+          '</div>'
+        )).join('');
+        setEventsState(html);
+      })
+      .catch(err => {
+        console.warn('events:', err);
+        setEventsState('<div class="events-error">Не удалось загрузить события</div>');
+      });
+  }
+
+  function fetchAudit() {
+    setEventsState('<div class="events-loading">Загрузка журнала…</div>');
+    fetch('/api/audit')
+      .then(r => {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(rows => {
+        if (!Array.isArray(rows)) throw new Error('Bad response');
+        if (!rows.length) {
+          setEventsState('<div class="events-empty">Журнал пуст</div>');
+        } else {
+          const html = rows.slice(0, 30).map(r => {
+            const ok = r.success ? 'OK' : 'Fail';
+            return (
+              '<div class="event-item card">' +
+                '<div class="ev-head">' +
+                  '<span>' + escapeHtml(r.ts) + '</span>' +
+                  '<span>' + escapeHtml(r.username) + '</span>' +
+                '</div>' +
+                '<div class="ev-body">' + ok + ' ' + escapeHtml(r.ip) +
+                  ' — ' + escapeHtml(r.reason) + '</div>' +
+              '</div>'
+            );
+          }).join('');
+          setEventsState(html);
+        }
+        if (!desktopMql.matches) activatePage('pageEvents');
+      })
+      .catch(err => {
+        console.warn('audit:', err);
+        setEventsState('<div class="events-error">Ошибка загрузки журнала</div>');
+        toast('Не удалось загрузить журнал', 'err');
+      });
+  }
+
+  function bindActions() {
+    const test = $('btnTestAlert');
+    if (test) {
+      test.addEventListener('click', () => {
+        test.setAttribute('aria-busy', 'true');
+        fetch('/test_alert', {
+          method: 'POST',
+          headers: { 'X-CSRFToken': getCSRF() },
+        })
+          .then(r => r.json())
+          .then(d => {
+            toast(d.message || 'Тестовое оповещение отправлено', 'ok');
+            fetchEvents();
+          })
+          .catch(() => toast('Ошибка отправки тестового оповещения', 'err'))
+          .finally(() => test.removeAttribute('aria-busy'));
+      });
+    }
+
+    const audit = $('btnAudit');
+    if (audit) audit.addEventListener('click', fetchAudit);
+
+    const reload = $('btnReload');
+    if (reload) reload.addEventListener('click', () => location.reload());
+
+    const logout = $('btnLogout');
+    if (logout) {
+      logout.addEventListener('click', e => {
+        e.preventDefault();
+        const form = document.createElement('form');
+        form.method = 'POST';
+        form.action = '/logout';
+        const csrf = document.createElement('input');
+        csrf.type = 'hidden';
+        csrf.name = 'csrf_token';
+        csrf.value = getCSRF();
+        form.appendChild(csrf);
+        document.body.appendChild(form);
+        form.submit();
+      });
+    }
+  }
+
+  // ── PWA / install ──────────────────────────────────────────────────────────
+
+  function bindPWA() {
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(e => console.warn('SW:', e));
+    }
+
+    let deferredPrompt = null;
+    const banner = $('installBanner');
+    const installBtn = $('installBtn');
+    const iosHint = $('iosHint');
+
+    window.addEventListener('beforeinstallprompt', e => {
+      e.preventDefault();
+      deferredPrompt = e;
+      if (banner) banner.classList.add('show');
+    });
+
+    if (installBtn) {
+      installBtn.addEventListener('click', () => {
+        if (!deferredPrompt) return;
+        deferredPrompt.prompt();
+        deferredPrompt.userChoice.then(r => {
+          if (r.outcome === 'accepted' && banner) banner.classList.remove('show');
+          deferredPrompt = null;
+        });
+      });
+    }
+
+    window.addEventListener('appinstalled', () => {
+      if (banner) banner.classList.remove('show');
+      if (iosHint) iosHint.classList.remove('show');
+    });
+
+    // iOS Safari не поддерживает beforeinstallprompt — показываем подсказку
+    // про "Поделиться → На экран Домой"
+    const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches
+      || window.navigator.standalone === true;
+    if (isIos && !isStandalone && iosHint) {
+      iosHint.classList.add('show');
+    }
+  }
+
+  // ── Push ───────────────────────────────────────────────────────────────────
+
+  function urlB64(b) {
+    const padding = '='.repeat((4 - b.length % 4) % 4);
+    const r = atob((b + padding).replace(/-/g, '+').replace(/_/g, '/'));
+    const arr = new Uint8Array(r.length);
+    for (let i = 0; i < r.length; i++) arr[i] = r.charCodeAt(i);
+    return arr;
+  }
+
+  function bindPush() {
+    const btnNotify = $('btnNotify');
+    if (!btnNotify) return;
+
+    btnNotify.addEventListener('click', async () => {
+      if (!('Notification' in window)) {
+        toast('Браузер не поддерживает уведомления', 'err');
+        return;
+      }
+      if (!('serviceWorker' in navigator)) {
+        toast('Service Worker недоступен', 'err');
+        return;
+      }
+      btnNotify.setAttribute('aria-busy', 'true');
+      try {
+        const perm = await Notification.requestPermission();
+        if (perm !== 'granted') {
+          toast('Уведомления заблокированы в браузере', 'warn');
+          return;
+        }
+        const resp = await fetch('/api/push/key');
+        const data = await resp.json();
+        if (!data.public_key) {
+          toast('Push не настроен на сервере', 'err');
+          return;
+        }
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlB64(data.public_key),
+        });
+        const subResp = await fetch('/api/push/subscribe', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': getCSRF(),
+          },
+          body: JSON.stringify(sub.toJSON()),
+        });
+        if (!subResp.ok) throw new Error('subscribe failed');
+        toast('Push-уведомления включены', 'ok');
+        const text = btnNotify.querySelector('.ab-text');
+        if (text) text.textContent = 'Уведомления включены';
+      } catch (err) {
+        console.warn('push:', err);
+        toast('Не удалось включить push: ' + err.message, 'err');
+      } finally {
+        btnNotify.removeAttribute('aria-busy');
+      }
+    });
+  }
+
+  // ── INIT ───────────────────────────────────────────────────────────────────
+
+  function init() {
+    bindNav();
+    bindChartTabs();
+    initCharts();
+    bindActions();
+    bindPWA();
+    bindPush();
+
+    // Применяем актуальный режим и реагируем на смену ширины окна.
+    // Раньше isDesktop вычислялся один раз, поэтому переход с
+    // мобильного на десктоп без перезагрузки показывал только одну страницу.
+    applyDesktopMode(desktopMql.matches);
+    if (desktopMql.addEventListener) {
+      desktopMql.addEventListener('change', e => applyDesktopMode(e.matches));
+    } else if (desktopMql.addListener) {
+      desktopMql.addListener(e => applyDesktopMode(e.matches));
+    }
+
+    connectSSE();
+    fetchEvents();
+    setInterval(fetchEvents, 15000);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();

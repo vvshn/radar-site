@@ -28,4 +28,7 @@ ctx.verify_mode = ssl.CERT_NONE;\
 urllib.request.urlopen('https://localhost:5000/login', timeout=5, context=ctx)" \
   || exit 1
 
-CMD ["python", "main.py", "--web", "--port", "5000"]
+# Запуск через gunicorn (см. gunicorn.conf.py). Перед стартом инициализируем
+# users.json и self-signed SSL — это нужно при первом старте контейнера, а
+# дальше работа идёт через WSGI-сервер вместо встроенного Flask.
+CMD ["sh", "-c", "python -c 'from main import _ensure_users, _ensure_ssl; _ensure_users(); _ensure_ssl()' && SSL_CERTFILE=cert.pem SSL_KEYFILE=key.pem gunicorn -c gunicorn.conf.py wsgi:app"]

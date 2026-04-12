@@ -9,11 +9,16 @@
  * Push-уведомления: показывает нативные уведомления при алертах
  */
 
-const CACHE_NAME = 'radar-v2';
+// Версия бампается при изменении статических ассетов или стратегии кеша,
+// чтобы старые клиенты подхватили новые app.js / app.css. SW активирует
+// новую версию через skipWaiting + clients.claim ниже.
+const CACHE_NAME = 'radar-v3';
 
 const PRECACHE = [
     '/',
     '/login',
+    '/static/app.css',
+    '/static/app.js',
     '/static/manifest.json',
     '/static/offline.html',
     'https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js',

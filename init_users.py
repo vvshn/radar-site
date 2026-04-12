@@ -13,10 +13,13 @@ init_users.py — управление пользователями систем
   python init_users.py delete <user>      — удалить
 """
 
+import base64
+import getpass
+import hashlib
 import json
 import os
 import sys
-import getpass
+
 import bcrypt
 
 from config import USERS_FILE, BCRYPT_ROUNDS, MIN_PASSWORD_LEN
@@ -45,8 +48,14 @@ def save_users(users: dict) -> None:
     print(f"[users] Сохранено в {USERS_FILE}")
 
 
+def _bcrypt_prehash(password: str) -> bytes:
+    # bcrypt усекает пароль до 72 байт; SHA-256 + base64 устраняет это
+    digest = hashlib.sha256(password.encode("utf-8")).digest()
+    return base64.b64encode(digest)
+
+
 def hash_password(password: str) -> str:
-    return bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=BCRYPT_ROUNDS)).decode()
+    return bcrypt.hashpw(_bcrypt_prehash(password), bcrypt.gensalt(rounds=BCRYPT_ROUNDS)).decode()
 
 
 def create_default_users() -> None:
@@ -93,15 +102,22 @@ def add_user(username: str, role: str) -> None:
         print(f"Пользователь '{username}' уже существует.")
         sys.exit(1)
 
-    name     = input(f"Полное имя для {username}: ").strip()
-    password = getpass.getpass(f"Пароль для {username}: ")
-    confirm  = getpass.getpass("Повторите пароль: ")
+    name = input(f"Полное имя для {username}: ").strip()
 
-    if password != confirm:
-        print("Пароли не совпадают.")
-        sys.exit(1)
-    if len(password) < MIN_PASSWORD_LEN:
-        print(f"Пароль должен быть не менее {MIN_PASSWORD_LEN} символов.")
+    # Интерактивный ввод с переспросом — раньше короткий пароль приводил
+    # к sys.exit, теряя уже введённое имя.
+    for _ in range(3):
+        password = getpass.getpass(f"Пароль для {username}: ")
+        confirm = getpass.getpass("Повторите пароль: ")
+        if password != confirm:
+            print("Пароли не совпадают, попробуйте ещё раз.")
+            continue
+        if len(password) < MIN_PASSWORD_LEN:
+            print(f"Пароль должен быть не менее {MIN_PASSWORD_LEN} символов.")
+            continue
+        break
+    else:
+        print("Превышено число попыток.")
         sys.exit(1)
 
     users[username] = {

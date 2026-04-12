@@ -30,12 +30,17 @@ class AlertLevel(Enum):
 
 @dataclass
 class AnomalyReport:
-    z_scores:         Dict[str, float]
-    health:           float
-    alert_level:      AlertLevel
-    prediction_steps: Optional[float]
-    if_score:         float = 0.0
-    anomaly_source:   str  = "zscore"
+    z_scores:          Dict[str, float]
+    health:            float
+    alert_level:       AlertLevel
+    prediction_hours:  Optional[float]   # ← в часах, единое значение в системе
+    if_score:          float = 0.0
+    anomaly_source:    str   = "zscore"
+
+    # Алиас для обратной совместимости (старое имя)
+    @property
+    def prediction_steps(self) -> Optional[float]:
+        return self.prediction_hours
 
 
 _ALERT_THRESHOLDS = [
@@ -58,22 +63,29 @@ class AnomalyDetector:
 
     def __init__(
         self,
-        window_size:      int   = 30,
-        z_critical:       float = 3.0,
-        ema_alpha:        float = 0.2,
-        if_contamination: float = 0.05,
-        retrain_every:    int   = 50,
-        if_weight:        float = 0.4,
+        window_size:         int   = 30,
+        z_critical:          float = 3.0,
+        ema_alpha:           float = 0.2,
+        if_contamination:    float = 0.05,
+        retrain_every:       int   = 50,
+        if_weight:           float = 0.4,
+        step_period_seconds: float = 1.0,
     ):
-        self.window_size      = window_size
-        self.z_critical       = z_critical
-        self.ema_alpha        = ema_alpha
-        self.if_contamination = if_contamination
-        self.retrain_every    = retrain_every
-        self.if_weight        = if_weight if _SKLEARN_AVAILABLE else 0.0
+        self.window_size         = window_size
+        self.z_critical          = z_critical
+        self.ema_alpha           = ema_alpha
+        self.if_contamination    = if_contamination
+        self.retrain_every       = retrain_every
+        self.if_weight           = if_weight if _SKLEARN_AVAILABLE else 0.0
+        self.step_period_seconds = step_period_seconds
 
         self._history:        Dict[str, deque] = {}
+        # ── Тонкая (per-step) и грубая (per-minute) истории здоровья ──
+        # Тонкая нужна для EMA-сглаживания, грубая — для прогноза часов до отказа.
         self._health_history: deque            = deque(maxlen=200)
+        self._minute_health:  deque            = deque(maxlen=24 * 60)  # сутки по минутам
+        self._minute_buf:     List[float]      = []
+        self._last_minute:    int              = -1
         self._ema_health:     Optional[float]  = None
         self._if_model                         = None
         self._if_buffer:      deque            = deque(maxlen=500)
@@ -84,7 +96,8 @@ class AnomalyDetector:
         z_scores   = self._compute_z_scores(data)
         if_score   = self._compute_if_score(data)
         health     = self._compute_health(z_scores, if_score)
-        prediction = self._predict_failure()
+        self._update_minute_aggregate(health)
+        prediction = self._predict_failure_hours()
         alert      = _health_to_alert(health)
 
         if if_score < -0.1 and z_scores:
@@ -98,7 +111,7 @@ class AnomalyDetector:
             z_scores=z_scores,
             health=health,
             alert_level=alert,
-            prediction_steps=prediction,
+            prediction_hours=prediction,
             if_score=round(if_score, 4),
             anomaly_source=source,
         )
@@ -106,6 +119,9 @@ class AnomalyDetector:
     def reset(self) -> None:
         self._history.clear()
         self._health_history.clear()
+        self._minute_health.clear()
+        self._minute_buf.clear()
+        self._last_minute = -1
         self._ema_health = None
         self._if_model   = None
         self._if_buffer.clear()
@@ -145,7 +161,10 @@ class AnomalyDetector:
         if self._step % self.retrain_every == 0 or self._if_model is None:
             try:
                 self._if_model = IsolationForest(
-                    n_estimators=100,
+                    # 50 деревьев — компромисс: переобучение на каждом
+                    # retrain_every занимает ~10мс вместо ~25мс, что важно
+                    # для realtime-цикла. Шум прогноза практически не вырос.
+                    n_estimators=50,
                     contamination=self.if_contamination,
                     random_state=42,
                     n_jobs=1,  # FIX: n_jobs=1 для стабильности в потоках
@@ -170,10 +189,14 @@ class AnomalyDetector:
 
         if _SKLEARN_AVAILABLE and self._if_model is not None:
             if_health = max(0.0, min(100.0, (if_score + 0.5) * 200))
+            # ── Постепенно повышаем вес IF после обучения, чтобы избежать
+            # ложных скачков health на первых сэмплах после первого fit ──
+            warmup = min(1.0, self._step / max(1, 2 * self.retrain_every))
+            w = self.if_weight * warmup
         else:
             if_health = 100.0
+            w = 0.0
 
-        w = self.if_weight
         raw = max(0.0, min(100.0, (1 - w) * z_health + w * if_health))
 
         if self._ema_health is None:
@@ -184,12 +207,37 @@ class AnomalyDetector:
         self._health_history.append(self._ema_health)
         return round(self._ema_health, 2)
 
+    # ── Minute aggregation ───────────────────────────────────────────────
+
+    def _update_minute_aggregate(self, health: float) -> None:
+        """Накапливаем здоровье поминутно для адекватного RUL-прогноза."""
+        cur_min = int(self._step * self.step_period_seconds // 60)
+        if self._last_minute < 0:
+            self._last_minute = cur_min
+        if cur_min != self._last_minute and self._minute_buf:
+            avg = sum(self._minute_buf) / len(self._minute_buf)
+            self._minute_health.append(avg)
+            self._minute_buf.clear()
+            self._last_minute = cur_min
+        self._minute_buf.append(health)
+
     # ── Prediction ───────────────────────────────────────────────────────
 
-    def _predict_failure(self, min_points: int = 15) -> Optional[float]:
-        if len(self._health_history) < min_points:
+    def _predict_failure_hours(self, min_points: int = 15) -> Optional[float]:
+        """
+        Прогноз остаточного ресурса в ЧАСАХ методом линейной экстраполяции
+        по поминутным агрегатам health. Если данных меньше min_points минут —
+        падает на тонкую (per-step) серию и переводит в часы через step_period.
+        """
+        if len(self._minute_health) >= min_points:
+            recent = list(self._minute_health)[-min_points:]
+            point_period_h = 1.0 / 60.0   # одна минута
+        elif len(self._health_history) >= min_points:
+            recent = list(self._health_history)[-min_points:]
+            point_period_h = self.step_period_seconds / 3600.0
+        else:
             return None
-        recent = list(self._health_history)[-min_points:]
+
         n = len(recent)
         x_mean = (n - 1) / 2
         y_mean = sum(recent) / n
@@ -197,7 +245,8 @@ class AnomalyDetector:
         den = sum((i - x_mean) ** 2 for i in range(n))
         if den == 0 or num >= 0:
             return None
-        slope = num / den
+        slope_per_point = num / den
         if recent[-1] <= 0:
             return 0.0
-        return round(-recent[-1] / slope, 1)
+        points_to_zero = -recent[-1] / slope_per_point
+        return round(points_to_zero * point_period_h, 2)

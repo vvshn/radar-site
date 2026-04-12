@@ -62,8 +62,14 @@ def get_db():
             with conn:
                 with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
                     yield cur
-        except psycopg2.InterfaceError:
-            _pool.putconn(conn, close=True)
+        except (psycopg2.InterfaceError, psycopg2.OperationalError):
+            # Соединение разорвано (рестарт PG, network blip, idle timeout).
+            # Закрываем дефектное соединение, чтобы пул создал свежее
+            # вместо повторной выдачи broken connection.
+            try:
+                _pool.putconn(conn, close=True)
+            except Exception as e:
+                logger.error("[db] putconn(close=True): %s", e)
             conn = None
             raise
         finally:

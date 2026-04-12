@@ -57,11 +57,16 @@ class PumpSimulator:
       overload — кавитация
     """
 
-    def __init__(self, degradation_rate: float = 0.0004, failure_mode: str = "bearing"):
+    def __init__(self, degradation_rate: float = 0.0004, failure_mode: str = "bearing",
+                 seed: int = None):
         self.state            = DegradationState()
         self.degradation_rate = degradation_rate
         self.failure_mode     = failure_mode
-        self._load_period     = 580 + random.randint(-40, 40)
+        # Локальный RNG вместо глобального random — гарантирует
+        # воспроизводимость для тестов и не «загрязняет» сторонние модули,
+        # которые тоже используют random.
+        self._rng             = random.Random(seed)
+        self._load_period     = 580 + self._rng.randint(-40, 40)
 
     def generate(self) -> Dict[str, float]:
         self.state.step += 1
@@ -87,7 +92,7 @@ class PumpSimulator:
     def _update_degradation(self) -> None:
         s = self.state
         acceleration = 1.0 + 5.0 * s.level ** 2.2
-        delta = self.degradation_rate * acceleration * random.uniform(0.85, 1.15)
+        delta = self.degradation_rate * acceleration * self._rng.uniform(0.85, 1.15)
         s.level = min(s.level + delta, 1.0)
 
         if self.failure_mode == "bearing":
@@ -111,11 +116,11 @@ class PumpSimulator:
         base    = _BASE["vibration"] * self._load_factor()
         drift   = 9.5 * (wear ** 2.1)
         noise_s = _NOISE["vibration"] * (1.0 + wear * 3.5)
-        noise   = random.gauss(0, noise_s)
+        noise   = self._rng.gauss(0, noise_s)
         pulse   = 0.08 * math.sin(step / 3.1) * (1 + wear * 0.8)
         impulse = 0.0
-        if wear > 0.35 and random.random() < 0.04 * wear:
-            impulse = random.uniform(1.0, 4.0) * wear
+        if wear > 0.35 and self._rng.random() < 0.04 * wear:
+            impulse = self._rng.uniform(1.0, 4.0) * wear
         return base + drift + noise + pulse + impulse
 
     def _temperature(self) -> float:
@@ -124,7 +129,7 @@ class PumpSimulator:
         base         = _BASE["temperature"] * self._load_factor()
         drift        = 28.0 * (wear ** 1.7)
         thermal_wave = 2.5 * math.sin(step / 45.0 + 1.1)
-        noise        = random.gauss(0, _NOISE["temperature"] * (1.0 + wear * 1.5))
+        noise        = self._rng.gauss(0, _NOISE["temperature"] * (1.0 + wear * 1.5))
         seal_heat    = 10.0 * (self.state.seal_wear ** 2.0) if self.failure_mode == "seal" else 0.0
         return base + drift + thermal_wave + noise + seal_heat
 
@@ -137,9 +142,9 @@ class PumpSimulator:
         hydro      = 0.25 * math.sin(step / 4.7) + 0.12 * math.sin(step / 2.3 + 0.5)
         cavitation = 0.0
         if self.failure_mode == "overload" and bear > 0.25:
-            if random.random() < 0.06 * bear:
-                cavitation = -random.uniform(1.5, 5.0) * bear
-        noise = random.gauss(0, _NOISE["pressure"] * (1.0 + seal * 2.0 + bear * 0.5))
+            if self._rng.random() < 0.06 * bear:
+                cavitation = -self._rng.uniform(1.5, 5.0) * bear
+        noise = self._rng.gauss(0, _NOISE["pressure"] * (1.0 + seal * 2.0 + bear * 0.5))
         return base + seal_drop + hydro + cavitation + noise
 
     def _suction_pressure(self) -> float:
@@ -150,10 +155,10 @@ class PumpSimulator:
         pulse      = 0.06 * math.sin(step / 7.3 + 0.3)
         cavitation = 0.0
         if self.failure_mode == "overload" and bear > 0.20:
-            if random.random() < 0.10 * bear:
-                cavitation = -random.uniform(0.5, 1.8) * bear
+            if self._rng.random() < 0.10 * bear:
+                cavitation = -self._rng.uniform(0.5, 1.8) * bear
         seal_drop = -0.8 * (seal ** 2.2) if self.failure_mode == "seal" else 0.0
-        noise     = random.gauss(0, _NOISE["suction_pressure"] * (1.0 + bear * 1.5))
+        noise     = self._rng.gauss(0, _NOISE["suction_pressure"] * (1.0 + bear * 1.5))
         return base + pulse + cavitation + seal_drop + noise
 
     def _current(self) -> float:
@@ -166,7 +171,7 @@ class PumpSimulator:
         seal_load  = 11.0 * (seal ** 1.6)
         net_ripple = 1.2 * math.sin(step / 8.3 + 2.1)
         transient  = 0.0
-        if random.random() < 0.008:
-            transient = random.gauss(0, 2.5)
-        noise = random.gauss(0, _NOISE["current"] * (1.0 + wear * 1.2))
+        if self._rng.random() < 0.008:
+            transient = self._rng.gauss(0, 2.5)
+        noise = self._rng.gauss(0, _NOISE["current"] * (1.0 + wear * 1.2))
         return base + bear_load + seal_load + net_ripple + transient + noise

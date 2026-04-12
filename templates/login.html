@@ -3,57 +3,83 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0,user-scalable=no">
-<meta name="theme-color" content="#09090b">
+<meta name="theme-color" content="#09090b" id="themeColorMeta">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="/static/manifest.json">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
 <title>RADAR — {% if change_password %}Смена пароля{% else %}Вход{% endif %}</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
-:root{
+
+/* Dark theme (default) */
+:root,[data-theme="dark"]{
   --bg:#09090b;--surface:rgba(24,24,27,.7);--surface-2:rgba(39,39,42,.5);
   --border:rgba(63,63,70,.5);--border-h:rgba(113,113,122,.3);
   --text:#fafafa;--text-2:#a1a1aa;--text-3:#71717a;
   --accent:#e4e4e7;--accent-dim:rgba(228,228,231,.08);
-  --err:#f87171;--ok:#4ade80;--info:#60a5fa;
-  --radius:16px;
+  --err:#f87171;--err-bg:rgba(248,113,113,.08);
+  --ok:#4ade80;--ok-bg:rgba(74,222,128,.08);
+  --info:#60a5fa;--info-bg:rgba(96,165,250,.08);
+  --radius:16px;--noise-opacity:.03;
+  --glow-1:rgba(161,161,170,.06);--glow-2:rgba(113,113,122,.04);
+  --card-shadow:0 0 0 1px rgba(255,255,255,.02) inset,0 24px 48px -12px rgba(0,0,0,.5);
+  --transition-theme:color .3s ease,background-color .3s ease,border-color .3s ease,box-shadow .3s ease;
 }
+
+/* Light theme */
+[data-theme="light"]{
+  --bg:#f5f5f7;--surface:rgba(255,255,255,.78);--surface-2:rgba(245,245,247,.8);
+  --border:rgba(0,0,0,.1);--border-h:rgba(0,0,0,.15);
+  --text:#1d1d1f;--text-2:#6e6e73;--text-3:#86868b;
+  --accent:#1d1d1f;--accent-dim:rgba(29,29,31,.06);
+  --err:#ff3b30;--err-bg:rgba(255,59,48,.08);
+  --ok:#34c759;--ok-bg:rgba(52,199,89,.08);
+  --info:#007aff;--info-bg:rgba(0,122,255,.06);
+  --radius:16px;--noise-opacity:.015;
+  --glow-1:rgba(0,0,0,.04);--glow-2:rgba(0,0,0,.03);
+  --card-shadow:0 0 0 1px rgba(0,0,0,.03) inset,0 24px 48px -12px rgba(0,0,0,.12);
+}
+
 html,body{height:100%}
 body{font-family:'Inter',system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);
-  display:flex;align-items:center;justify-content:center;padding:24px;overflow:hidden;position:relative}
+  display:flex;align-items:center;justify-content:center;padding:24px;overflow:hidden;position:relative;
+  transition:var(--transition-theme)}
 
 /* ── Noise texture overlay ── */
 body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;
-  opacity:.03;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+  opacity:var(--noise-opacity);
+  background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  transition:opacity .3s ease}
 
 /* ── Ambient glow ── */
-.glow{position:fixed;z-index:0;pointer-events:none}
+.glow{position:fixed;z-index:0;pointer-events:none;transition:var(--transition-theme)}
 .glow-1{width:600px;height:600px;top:-200px;left:-100px;
-  background:radial-gradient(circle,rgba(161,161,170,.06),transparent 70%);filter:blur(60px)}
+  background:radial-gradient(circle,var(--glow-1),transparent 70%);filter:blur(60px)}
 .glow-2{width:400px;height:400px;bottom:-100px;right:-100px;
-  background:radial-gradient(circle,rgba(113,113,122,.04),transparent 70%);filter:blur(80px)}
+  background:radial-gradient(circle,var(--glow-2),transparent 70%);filter:blur(80px)}
 
 /* ── Card ── */
 .card{position:relative;z-index:1;background:var(--surface);
-  backdrop-filter:blur(40px) saturate(1.2);-webkit-backdrop-filter:blur(40px) saturate(1.2);
+  backdrop-filter:blur(40px) saturate(180%);-webkit-backdrop-filter:blur(40px) saturate(180%);
   border:1px solid var(--border);border-radius:20px;padding:48px 40px;width:100%;max-width:400px;
-  box-shadow:0 0 0 1px rgba(255,255,255,.02) inset,0 24px 48px -12px rgba(0,0,0,.5)}
+  box-shadow:var(--card-shadow);transition:var(--transition-theme)}
 
 .logo{margin-bottom:40px}
 .logo-mark{display:flex;align-items:center;gap:12px;margin-bottom:8px}
 .logo-icon{width:32px;height:32px;border-radius:8px;background:var(--text);
   display:flex;align-items:center;justify-content:center}
-.logo-icon svg{width:18px;height:18px}
+.logo-icon svg{width:18px;height:18px;stroke:var(--bg)}
 .logo h1{font-size:15px;font-weight:700;letter-spacing:5px;color:var(--text);text-transform:uppercase}
 .logo p{color:var(--text-3);font-size:13px;margin-top:4px;font-weight:400;line-height:1.5}
 
 /* ── Messages ── */
 .msg{padding:12px 16px;border-radius:12px;margin-bottom:20px;font-size:13px;font-weight:500;
-  border:1px solid transparent;display:flex;align-items:center;gap:10px;line-height:1.4}
+  border:1px solid transparent;display:flex;align-items:center;gap:10px;line-height:1.4;
+  transition:var(--transition-theme)}
 .msg svg{flex-shrink:0;width:16px;height:16px}
-.msg.error{background:rgba(248,113,113,.06);color:var(--err);border-color:rgba(248,113,113,.12)}
-.msg.info{background:rgba(96,165,250,.06);color:var(--info);border-color:rgba(96,165,250,.12)}
-.msg.success{background:rgba(74,222,128,.06);color:var(--ok);border-color:rgba(74,222,128,.12)}
+.msg.error{background:var(--err-bg);color:var(--err);border-color:color-mix(in srgb, var(--err) 15%, transparent)}
+.msg.info{background:var(--info-bg);color:var(--info);border-color:color-mix(in srgb, var(--info) 15%, transparent)}
+.msg.success{background:var(--ok-bg);color:var(--ok);border-color:color-mix(in srgb, var(--ok) 15%, transparent)}
 
 /* ── Form ── */
 .field{margin-bottom:20px}
@@ -62,8 +88,10 @@ input[type="text"],input[type="password"]{
   width:100%;padding:12px 16px;border:1px solid var(--border);
   border-radius:12px;background:var(--surface-2);color:var(--text);font-size:14px;
   font-family:'Inter',sans-serif;outline:none;transition:all .2s;-webkit-appearance:none}
-input:focus{border-color:var(--text-3);background:rgba(39,39,42,.8)}
+input:focus{border-color:var(--text-3);background:var(--surface-2)}
+[data-theme="light"] input:focus{border-color:var(--info);background:rgba(255,255,255,.9)}
 input::placeholder{color:var(--text-3)}
+.pwd-field input{padding-right:44px}
 button[type="submit"]{width:100%;padding:14px;border:none;border-radius:12px;font-size:14px;
   font-weight:600;cursor:pointer;margin-top:8px;font-family:'Inter',sans-serif;
   background:var(--text);color:var(--bg);transition:all .15s}
@@ -72,6 +100,12 @@ button[type="submit"]:active{transform:scale(.98);opacity:.85}
 .back-link{display:block;text-align:center;margin-top:20px;color:var(--text-3);
   font-size:13px;text-decoration:none;font-weight:500;transition:color .2s}
 .back-link:hover{color:var(--text)}
+
+/* Theme toggle */
+.theme-toggle:hover{border-color:var(--border-h);background:var(--surface-hover)!important;color:var(--text)}
+.theme-toggle:active{transform:scale(.95)}
+[data-theme="light"] .theme-toggle .icon-sun{opacity:0!important;transform:rotate(90deg)}
+[data-theme="light"] .theme-toggle .icon-moon{opacity:1!important;transform:rotate(0deg)}
 
 /* ── Footer ── */
 .card-footer{margin-top:32px;padding-top:20px;border-top:1px solid var(--border);
@@ -82,6 +116,21 @@ button[type="submit"]:active{transform:scale(.98);opacity:.85}
 <div class="glow glow-1"></div>
 <div class="glow glow-2"></div>
 <div class="card">
+  <!-- Theme toggle -->
+  <div style="position:absolute;top:16px;right:16px">
+    <button class="theme-toggle" id="themeToggle" aria-label="Переключить тему" type="button" title="Сменить тему" style="width:32px;height:32px;border-radius:8px;border:1px solid var(--border);background:var(--surface-2);cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--text-2);transition:all .3s ease">
+      <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="width:16px;height:16px;position:absolute;transition:all .4s cubic-bezier(.4,0,.2,1);opacity:1;transform:rotate(0deg)">
+        <circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/>
+        <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+        <line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/>
+        <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+      </svg>
+      <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="width:16px;height:16px;position:absolute;transition:all .4s cubic-bezier(.4,0,.2,1);opacity:0;transform:rotate(-90deg)">
+        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+      </svg>
+    </button>
+  </div>
+  
   <div class="logo">
     <div class="logo-mark">
       <div class="logo-icon">
@@ -115,12 +164,24 @@ button[type="submit"]:active{transform:scale(.98);opacity:.85}
     </div>{% endif %}
     <form method="post" action="/change_password">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-      <div class="field"><label>Текущий пароль</label>
-      <input type="password" name="old_password" required autofocus autocomplete="current-password"/></div>
-      <div class="field"><label>Новый пароль</label>
-      <input type="password" name="new_password" required minlength="8" autocomplete="new-password"/></div>
-      <div class="field"><label>Подтверждение</label>
-      <input type="password" name="confirm_password" required autocomplete="new-password"/></div>
+      <div class="field pwd-field"><label>Текущий пароль</label>
+      <input type="password" name="old_password" required autofocus autocomplete="current-password" id="old_password"/>
+      <button type="button" class="pwd-toggle" aria-label="Показать пароль" data-target="old_password" tabindex="-1">
+        <svg class="eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+        <svg class="eye-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:none"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+      </button></div>
+      <div class="field pwd-field"><label>Новый пароль</label>
+      <input type="password" name="new_password" required minlength="8" autocomplete="new-password" id="new_password"/>
+      <button type="button" class="pwd-toggle" aria-label="Показать пароль" data-target="new_password" tabindex="-1">
+        <svg class="eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+        <svg class="eye-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:none"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+      </button></div>
+      <div class="field pwd-field"><label>Подтверждение</label>
+      <input type="password" name="confirm_password" required autocomplete="new-password" id="confirm_password"/>
+      <button type="button" class="pwd-toggle" aria-label="Показать пароль" data-target="confirm_password" tabindex="-1">
+        <svg class="eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+        <svg class="eye-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:none"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+      </button></div>
       <button type="submit">Сменить пароль</button>
     </form>
     {% if not must_change %}<a href="/" class="back-link">Вернуться</a>{% endif %}
@@ -129,13 +190,81 @@ button[type="submit"]:active{transform:scale(.98);opacity:.85}
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
       <div class="field"><label>Логин</label>
       <input type="text" name="username" required autofocus maxlength="64" autocomplete="username" placeholder="admin"/></div>
-      <div class="field"><label>Пароль</label>
-      <input type="password" name="password" required maxlength="256" autocomplete="current-password" placeholder=""/></div>
+      <div class="field pwd-field"><label>Пароль</label>
+      <input type="password" name="password" required maxlength="256" autocomplete="current-password" placeholder="" id="login_password"/>
+      <button type="button" class="pwd-toggle" aria-label="Показать пароль" data-target="login_password" tabindex="-1">
+        <svg class="eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+        <svg class="eye-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:none"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+      </button></div>
       <button type="submit">Войти</button>
     </form>
   {% endif %}
 
   <div class="card-footer">RADAR Predictive Monitoring System</div>
 </div>
+
+<script>
+// Theme management
+function getPreferredTheme(){
+  try{
+    const saved=localStorage.getItem('radar_theme');
+    if(saved)return saved;
+  }catch(e){}
+  return window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';
+}
+
+function setTheme(theme){
+  document.documentElement.setAttribute('data-theme',theme);
+  try{localStorage.setItem('radar_theme',theme)}catch(e){}
+  // Update meta theme-color
+  const meta=document.getElementById('themeColorMeta');
+  if(meta)meta.content=theme==='light'?'#f5f5f7':'#09090b';
+}
+
+// Apply theme immediately
+setTheme(getPreferredTheme());
+
+// Theme toggle handler
+document.getElementById('themeToggle')?.addEventListener('click',()=>{
+  const current=document.documentElement.getAttribute('data-theme');
+  const next=current==='light'?'dark':'light';
+  setTheme(next);
+  if(navigator.vibrate)navigator.vibrate(10);
+});
+
+// Listen for system theme changes
+window.matchMedia('(prefers-color-scheme: light)').addEventListener('change',e=>{
+  try{
+    if(!localStorage.getItem('radar_theme')){
+      setTheme(e.matches?'light':'dark');
+    }
+  }catch(err){}
+});
+
+// Password toggle visibility
+document.querySelectorAll('.pwd-toggle').forEach(btn=>{
+  btn.addEventListener('click',()=>{
+    const targetId=btn.dataset.target;
+    const input=document.getElementById(targetId);
+    if(!input)return;
+    
+    const isPassword=input.type==='password';
+    input.type=isPassword?'text':'password';
+    
+    const eyeOpen=btn.querySelector('.eye-open');
+    const eyeClosed=btn.querySelector('.eye-closed');
+    
+    if(isPassword){
+      eyeOpen.style.display='none';
+      eyeClosed.style.display='block';
+      btn.setAttribute('aria-label','Скрыть пароль');
+    }else{
+      eyeOpen.style.display='block';
+      eyeClosed.style.display='none';
+      btn.setAttribute('aria-label','Показать пароль');
+    }
+  });
+});
+</script>
 </body>
 </html>

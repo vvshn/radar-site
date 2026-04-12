@@ -72,7 +72,7 @@ class MonitoringSystem:
     def _log(self, record: MonitoringRecord) -> None:
         r = record.report
         icon = self._ICONS[r.alert_level]
-        pred = f" | До отказа: {r.prediction_steps} шагов" if r.prediction_steps else ""
+        pred = f" | До отказа: {r.prediction_hours} ч" if r.prediction_hours is not None else ""
         top  = sorted(r.z_scores.items(), key=lambda x: -x[1])[:2]
         anom = ", ".join(f"{k}=Z{v:.1f}" for k, v in top)
         logger.info("%s [%s] health=%.1f%s%s", icon, r.alert_level.value, r.health,
