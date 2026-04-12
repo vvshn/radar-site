@@ -304,7 +304,7 @@ body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;opa
 .tooltip-text{visibility:hidden;opacity:0;position:absolute;bottom:calc(100% + 8px);left:50%;
   transform:translateX(-50%);padding:8px 12px;border-radius:8px;background:rgba(24,24,27,.95);
   border:1px solid var(--border);font-size:11px;font-weight:400;color:var(--text-2);
-  white-space:nowrap;z-index:1000;pointer-events:none;transition:all .2s;
+  z-index:1000;pointer-events:none;transition:all .2s;
   box-shadow:0 4px 16px rgba(0,0,0,.3);font-family:'Inter',sans-serif;
   line-height:1.4;max-width:200px;white-space:normal;text-align:center}
 .tooltip-text::after{content:'';position:absolute;top:100%;left:50%;transform:translateX(-50%);
@@ -393,8 +393,7 @@ body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;opa
 [data-theme="light"] .tooltip-text{background:rgba(255,255,255,.96);box-shadow:var(--shadow-md)}
 [data-theme="light"] .tooltip-text::after{border-top-color:rgba(0,0,0,.08)}
 [data-theme="light"] .tooltip-icon{background:rgba(0,0,0,.05)}
-[data-theme="light"] .skeleton{background:linear-gradient(90deg,rgba(0,0,0,.04) 25%,rgba(0,0,0,.08) 50%,rgba(0,0,0,.04) 75%);
-  background-size:200% 100%;animation:shimmer 1.5s ease-in-out infinite}
+[data-theme="light"] .skeleton{background:linear-gradient(90deg,rgba(0,0,0,.04) 25%,rgba(0,0,0,.08) 50%,rgba(0,0,0,.04) 75%)}
 [data-theme="light"] .conn-ok{border-color:rgba(52,199,89,.2)}
 [data-theme="light"] .conn-err{border-color:rgba(255,59,48,.2)}
 
@@ -431,7 +430,7 @@ body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;opa
   <div class="header-left">
     <div class="logo-mark">
       <div class="logo-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="#09090b" stroke-width="2.5" stroke-linecap="round">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
           <circle cx="12" cy="12" r="2"/><path d="M12 2a10 10 0 0 1 10 10"/><path d="M12 6a6 6 0 0 1 6 6"/>
         </svg>
       </div>
@@ -472,10 +471,10 @@ body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;opa
   </svg>
 </div>
 
-<div class="content" id="content">
+<main class="content" id="content">
 
   <!-- DASHBOARD -->
-  <div class="page active" id="pageDash" role="tabpanel" aria-label="Панель мониторинга">
+  <div class="page active" id="pageDash" role="region" aria-label="Панель мониторинга">
     <div class="hero">
       <div class="health-ring-wrap">
         <!-- Skeleton -->
@@ -619,7 +618,7 @@ body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;opa
   </div>
 
   <!-- CHARTS -->
-  <div class="page" id="pageCharts" role="tabpanel" aria-label="Графики">
+  <div class="page" id="pageCharts" role="region" aria-label="Графики">
     <div class="section-header"><h2>Графики</h2><div class="section-line"></div></div>
     <div class="chart-tabs" id="chartTabs" role="tablist" aria-label="Выбор графика">
       <div class="chart-tab active" data-chart="vibration" role="tab" aria-selected="true" tabindex="0" aria-controls="box_vibration">Вибрация</div>
@@ -632,7 +631,7 @@ body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;opa
     <div class="chart-area" id="chartArea">
       <!-- Skeleton for charts -->
       <div class="skeleton-chart skeleton" id="skChart" aria-hidden="true"></div>
-      <div class="chart-box card" id="box_vibration" role="img" aria-label="График вибрарации" style="display:none"><canvas id="c_vibration"></canvas></div>
+      <div class="chart-box card" id="box_vibration" role="img" aria-label="График вибрации" style="display:none"><canvas id="c_vibration"></canvas></div>
       <div class="chart-box card" id="box_temperature" role="img" aria-label="График температуры" style="display:none"><canvas id="c_temperature"></canvas></div>
       <div class="chart-box card" id="box_pressure" role="img" aria-label="График давления нагнетания" style="display:none"><canvas id="c_pressure"></canvas></div>
       <div class="chart-box card" id="box_suction_pressure" role="img" aria-label="График давления всасывания" style="display:none"><canvas id="c_suction_pressure"></canvas></div>
@@ -642,7 +641,7 @@ body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;opa
   </div>
 
   <!-- EVENTS -->
-  <div class="page" id="pageEvents" role="tabpanel" aria-label="События">
+  <div class="page" id="pageEvents" role="region" aria-label="События">
     <div class="section-header"><h2>События</h2><div class="section-line"></div></div>
     <div class="events-header">
       <div class="event-filters" role="group" aria-label="Фильтр событий">
@@ -669,7 +668,7 @@ body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;opa
   </div>
 
   <!-- ACTIONS -->
-  <div class="page" id="pageActions" role="tabpanel" aria-label="Действия">
+  <div class="page" id="pageActions" role="region" aria-label="Действия">
     <div class="section-header"><h2>Действия</h2><div class="section-line"></div></div>
     <div class="install-banner card" id="installBanner">
       <div style="margin-bottom:10px" aria-hidden="true">
@@ -702,29 +701,29 @@ body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;opa
         <div class="ab-text">Журнал входов</div>
       </div>
       {% endif %}
-      <div class="action-btn card" onclick="location.reload()" role="button" tabindex="0" aria-label="Обновить данные">
+      <div class="action-btn card" id="btnRefresh" role="button" tabindex="0" aria-label="Обновить данные">
         <div class="ab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></div>
         <div class="ab-text">Обновить</div>
       </div>
     </div>
   </div>
 
-</div>
+</main>
 
 <div class="bottom-nav" role="navigation" aria-label="Основная навигация">
-  <div class="nav-item active" data-page="pageDash" role="tab" aria-selected="true" tabindex="0" aria-label="Панель мониторинга">
+  <div class="nav-item active" data-page="pageDash" role="menuitem" aria-selected="true" tabindex="0" aria-label="Панель мониторинга">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
     Дашборд
   </div>
-  <div class="nav-item" data-page="pageCharts" role="tab" aria-selected="false" tabindex="-1" aria-label="Графики">
+  <div class="nav-item" data-page="pageCharts" role="menuitem" aria-selected="false" tabindex="-1" aria-label="Графики">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
     Графики
   </div>
-  <div class="nav-item" data-page="pageEvents" role="tab" aria-selected="false" tabindex="-1" aria-label="События">
+  <div class="nav-item" data-page="pageEvents" role="menuitem" aria-selected="false" tabindex="-1" aria-label="События">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path d="M12 20h9"/><path d="M12 16h9"/><path d="M12 12h9"/><circle cx="5" cy="12" r="1"/><circle cx="5" cy="16" r="1"/><circle cx="5" cy="20" r="1"/></svg>
     События
   </div>
-  <div class="nav-item" data-page="pageActions" role="tab" aria-selected="false" tabindex="-1" aria-label="Дополнительные действия">
+  <div class="nav-item" data-page="pageActions" role="menuitem" aria-selected="false" tabindex="-1" aria-label="Дополнительные действия">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
     Ещё
   </div>

@@ -119,6 +119,10 @@
       n.classList.toggle('active', isActive);
       n.setAttribute('aria-current', isActive ? 'page' : 'false');
     });
+    // Синхронизируем активную кнопку в хедере
+    document.querySelectorAll('.header-nav-item').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.scroll === pageId);
+    });
     document.querySelectorAll('.page').forEach(p => {
       p.classList.toggle('active', p.id === pageId);
     });
@@ -135,6 +139,36 @@
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           item.click();
+        }
+      });
+    });
+  }
+
+  // ── HEADER NAVIGATION ─────────────────────────────────────────────────────
+
+  function bindHeaderNav() {
+    document.querySelectorAll('.header-nav-item').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const targetId = btn.dataset.scroll;
+        const target = document.getElementById(targetId);
+        if (target) {
+          // Обновляем активную кнопку
+          document.querySelectorAll('.header-nav-item').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          
+          // На десктопе прокручиваем к секции
+          if (desktopMql.matches) {
+            target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          } else {
+            // На мобильных активируем соответствующую страницу
+            activatePage(targetId);
+          }
+        }
+      });
+      btn.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          btn.click();
         }
       });
     });
@@ -412,6 +446,10 @@
 
   // ── EVENTS ─────────────────────────────────────────────────────────────────
 
+  let currentEventFilter = 'all';
+  let currentEventSearch = '';
+  let cachedEvents = [];
+
   function setEventsState(html) {
     const el = $('eventsList');
     if (el) el.innerHTML = html;
@@ -425,6 +463,61 @@
     })[type] || '';
   }
 
+  function updateEventCounts(events) {
+    let all = events.length;
+    let warning = 0, critical = 0, failure = 0;
+    
+    events.forEach(e => {
+      if (e.type === 'Предупреждение') warning++;
+      else if (e.type === 'Критично') critical++;
+      else if (e.type === 'Авария') failure++;
+    });
+    
+    const elAll = $('countAll');
+    const elWarning = $('countWarning');
+    const elCritical = $('countCritical');
+    const elFailure = $('countFailure');
+    
+    if (elAll) elAll.textContent = all;
+    if (elWarning) elWarning.textContent = warning;
+    if (elCritical) elCritical.textContent = critical;
+    if (elFailure) elFailure.textContent = failure;
+  }
+
+  function renderEvents(events) {
+    // Фильтрация
+    let filtered = events;
+    if (currentEventFilter !== 'all') {
+      filtered = events.filter(e => e.type === currentEventFilter);
+    }
+    
+    // Поиск
+    if (currentEventSearch) {
+      const search = currentEventSearch.toLowerCase();
+      filtered = filtered.filter(e => 
+        e.message.toLowerCase().includes(search) || 
+        e.type.toLowerCase().includes(search) ||
+        e.time.toLowerCase().includes(search)
+      );
+    }
+    
+    if (!filtered.length) {
+      setEventsState('<div class="events-empty">Событий не найдено</div>');
+      return;
+    }
+    
+    const html = filtered.slice(0, 30).map(e => (
+      '<div class="event-item card ' + eventClass(e.type) + '">' +
+        '<div class="ev-head">' +
+          '<span>' + escapeHtml(e.time) + '</span>' +
+          '<span>' + escapeHtml(e.type) + '</span>' +
+        '</div>' +
+        '<div class="ev-body">' + escapeHtml(e.message) + '</div>' +
+      '</div>'
+    )).join('');
+    setEventsState(html);
+  }
+
   function fetchEvents() {
     setEventsState('<div class="events-loading">Загрузка…</div>');
     fetch('/api/events')
@@ -434,20 +527,9 @@
       })
       .then(events => {
         if (!Array.isArray(events)) throw new Error('Bad response');
-        if (!events.length) {
-          setEventsState('<div class="events-empty">Событий нет</div>');
-          return;
-        }
-        const html = events.slice(0, 30).map(e => (
-          '<div class="event-item card ' + eventClass(e.type) + '">' +
-            '<div class="ev-head">' +
-              '<span>' + escapeHtml(e.time) + '</span>' +
-              '<span>' + escapeHtml(e.type) + '</span>' +
-            '</div>' +
-            '<div class="ev-body">' + escapeHtml(e.message) + '</div>' +
-          '</div>'
-        )).join('');
-        setEventsState(html);
+        cachedEvents = events;
+        updateEventCounts(events);
+        renderEvents(events);
       })
       .catch(err => {
         console.warn('events:', err);
@@ -530,6 +612,31 @@
         form.appendChild(csrf);
         document.body.appendChild(form);
         form.submit();
+      });
+    }
+
+    // ── EVENT FILTERS ──────────────────────────────────────────────────────
+
+    document.querySelectorAll('.filter-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        currentEventFilter = btn.dataset.filter;
+        document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        renderEvents(cachedEvents);
+      });
+    });
+
+    // ── EVENT SEARCH ───────────────────────────────────────────────────────
+
+    const searchInput = $('eventsSearch');
+    if (searchInput) {
+      let searchTimeout;
+      searchInput.addEventListener('input', e => {
+        if (searchTimeout) clearTimeout(searchTimeout);
+        searchTimeout = setTimeout(() => {
+          currentEventSearch = e.target.value.trim();
+          renderEvents(cachedEvents);
+        }, 300);
       });
     }
   }
@@ -640,16 +747,26 @@
     });
   }
 
+  // ── REFRESH BUTTON ─────────────────────────────────────────────────────────
+
+  function bindRefresh() {
+    const btnRefresh = $('btnRefresh');
+    if (!btnRefresh) return;
+    btnRefresh.addEventListener('click', () => location.reload());
+  }
+
   // ── INIT ───────────────────────────────────────────────────────────────────
 
   function init() {
     bindThemeToggle();
     bindNav();
+    bindHeaderNav();
     bindChartTabs();
     initCharts();
     bindActions();
     bindPWA();
     bindPush();
+    bindRefresh();
 
     // Применяем актуальный режим и реагируем на смену ширины окна.
     // Раньше isDesktop вычислялся один раз, поэтому переход с
@@ -660,6 +777,33 @@
     } else if (desktopMql.addListener) {
       desktopMql.addListener(e => applyDesktopMode(e.matches));
     }
+
+    // Обработчик скролла для обновления активной кнопки в хедере
+    let scrollTimeout;
+    window.addEventListener('scroll', () => {
+      if (!desktopMql.matches) return;
+      if (scrollTimeout) cancelAnimationFrame(scrollTimeout);
+      scrollTimeout = requestAnimationFrame(() => {
+        const sections = ['pageDash', 'pageCharts', 'pageEvents', 'pageActions'];
+        let currentSection = 'pageDash';
+        
+        sections.forEach(sectionId => {
+          const section = document.getElementById(sectionId);
+          if (section) {
+            const rect = section.getBoundingClientRect();
+            // Секция считается видимой, если её верхняя часть в верхней половине экрана
+            if (rect.top <= 200) {
+              currentSection = sectionId;
+            }
+          }
+        });
+        
+        // Обновляем активную кнопку
+        document.querySelectorAll('.header-nav-item').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.scroll === currentSection);
+        });
+      });
+    });
 
     connectSSE();
     fetchEvents();

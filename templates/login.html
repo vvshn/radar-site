@@ -134,7 +134,7 @@ button[type="submit"]:active{transform:scale(.98);opacity:.85}
   <div class="logo">
     <div class="logo-mark">
       <div class="logo-icon">
-        <svg viewBox="0 0 24 24" fill="none" stroke="#09090b" stroke-width="2.5" stroke-linecap="round">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
           <circle cx="12" cy="12" r="2"/><path d="M12 2a10 10 0 0 1 10 10"/><path d="M12 6a6 6 0 0 1 6 6"/>
         </svg>
       </div>
@@ -164,19 +164,19 @@ button[type="submit"]:active{transform:scale(.98);opacity:.85}
     </div>{% endif %}
     <form method="post" action="/change_password">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-      <div class="field pwd-field"><label>Текущий пароль</label>
+      <div class="field pwd-field"><label for="old_password">Текущий пароль</label>
       <input type="password" name="old_password" required autofocus autocomplete="current-password" id="old_password"/>
       <button type="button" class="pwd-toggle" aria-label="Показать пароль" data-target="old_password" tabindex="-1">
         <svg class="eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
         <svg class="eye-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:none"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
       </button></div>
-      <div class="field pwd-field"><label>Новый пароль</label>
+      <div class="field pwd-field"><label for="new_password">Новый пароль</label>
       <input type="password" name="new_password" required minlength="8" autocomplete="new-password" id="new_password"/>
       <button type="button" class="pwd-toggle" aria-label="Показать пароль" data-target="new_password" tabindex="-1">
         <svg class="eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
         <svg class="eye-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:none"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
       </button></div>
-      <div class="field pwd-field"><label>Подтверждение</label>
+      <div class="field pwd-field"><label for="confirm_password">Подтверждение</label>
       <input type="password" name="confirm_password" required autocomplete="new-password" id="confirm_password"/>
       <button type="button" class="pwd-toggle" aria-label="Показать пароль" data-target="confirm_password" tabindex="-1">
         <svg class="eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
@@ -188,10 +188,10 @@ button[type="submit"]:active{transform:scale(.98);opacity:.85}
   {% else %}
     <form method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-      <div class="field"><label>Логин</label>
-      <input type="text" name="username" required autofocus maxlength="64" autocomplete="username" placeholder="admin"/></div>
-      <div class="field pwd-field"><label>Пароль</label>
-      <input type="password" name="password" required maxlength="256" autocomplete="current-password" placeholder="" id="login_password"/>
+      <div class="field"><label for="login_username">Логин</label>
+      <input type="text" id="login_username" name="username" required autofocus maxlength="64" autocomplete="username" placeholder="admin"/></div>
+      <div class="field pwd-field"><label for="login_password">Пароль</label>
+      <input type="password" name="password" required maxlength="256" autocomplete="current-password" id="login_password"/>
       <button type="button" class="pwd-toggle" aria-label="Показать пароль" data-target="login_password" tabindex="-1">
         <svg class="eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
         <svg class="eye-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:none"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
