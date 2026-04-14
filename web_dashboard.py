@@ -23,14 +23,14 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-import base64
-import hashlib
-import bcrypt
 from flask import (Flask, Response, jsonify, redirect, render_template,
                    request, send_file, session, stream_with_context, url_for)
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.middleware.proxy_fix import ProxyFix
 
+from auth import hash_password, verify_password
 from anomaly_detector import AlertLevel, AnomalyDetector
 from data_simulator import PumpSimulator
 from monitoring_system import MonitoringRecord, MonitoringSystem
@@ -43,31 +43,6 @@ from push_manager import (
 )
 
 import config as cfg
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# bcrypt helpers (с защитой от 72-байтного усечения)
-#
-# bcrypt алгоритмически усекает входной пароль до 72 байт. Это создаёт две
-# проблемы: пароли, отличающиеся только хвостом, считаются одинаковыми, и
-# пароли, содержащие \x00, могут полностью игнорироваться. Pre-hash через
-# SHA-256 + base64 разворачивает любой пароль в фиксированные 44 байта без
-# нулевых байтов.
-# ─────────────────────────────────────────────────────────────────────────────
-def _bcrypt_prehash(password: str) -> bytes:
-    digest = hashlib.sha256(password.encode("utf-8")).digest()
-    return base64.b64encode(digest)
-
-
-def hash_password(password: str) -> str:
-    return bcrypt.hashpw(_bcrypt_prehash(password), bcrypt.gensalt(cfg.BCRYPT_ROUNDS)).decode()
-
-
-def verify_password(password: str, stored_hash: str) -> bool:
-    try:
-        return bcrypt.checkpw(_bcrypt_prehash(password), stored_hash.encode())
-    except (ValueError, TypeError):
-        return False
 
 
 try:
@@ -88,6 +63,14 @@ logger = logging.getLogger(__name__)
 # Flask
 # ─────────────────────────────────────────────────────────────────────────────
 app = Flask(__name__)
+# Принудительно отключаем debug — Werkzeug debugger даёт удалённое
+# выполнение кода. Переменная FLASK_DEBUG не должна влиять.
+app.debug = False
+if os.getenv("FLASK_DEBUG"):
+    logger.warning(
+        "FLASK_DEBUG установлен, но принудительно отключён. "
+        "Werkzeug debugger небезопасен для production."
+    )
 csrf = CSRFProtect(app)
 
 # При работе за reverse proxy ProxyFix корректно подставляет remote_addr и
@@ -95,6 +78,15 @@ csrf = CSRFProtect(app)
 # тривиально подделывается → обход брутфорс-защиты.
 if cfg.TRUST_PROXY:
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+
+# Rate limiting — защита API от перегрузки и злоупотреблений.
+# Дефолт 60/min на все эндпоинты; критичные маршруты ограничены строже.
+limiter = Limiter(
+    get_remote_address,
+    app=app,
+    default_limits=["60 per minute"],
+    storage_uri="memory://",
+)
 
 
 def _load_secret_key() -> str:
@@ -173,7 +165,49 @@ def _purge_login_attempts() -> None:
     with _login_lock:
         for ip in list(_login_attempts.keys()):
             _login_attempts[ip] = [t for t in _login_attempts[ip] if t > cutoff]
-            if not _login_attempts[ip]:
+
+
+def _restore_login_attempts() -> None:
+    """Восстанавливает блокировки IP из audit_log после перезапуска.
+
+    Парсит строковый ts (формат '%d.%m.%Y %H:%M:%S' UTC) и загружает
+    неудачные попытки за последний LOCKOUT_SECONDS в _login_attempts,
+    чтобы атакующий не мог обойти защиту перезапуском сервиса.
+    """
+    try:
+        with get_db() as cur:
+            cur.execute(
+                "SELECT ts, ip FROM audit_log WHERE success = 0 "
+                "ORDER BY id DESC LIMIT 500"
+            )
+            rows = cur.fetchall()
+    except Exception as e:
+        logger.warning("[brute-force] Не удалось восстановить блокировки: %s", e)
+        return
+
+    now = time.time()
+    cutoff = now - cfg.LOCKOUT_SECONDS
+    restored = 0
+
+    with _login_lock:
+        for row in rows:
+            ts_str = row["ts"]
+            ip = row["ip"]
+            try:
+                dt = datetime.strptime(ts_str, "%d.%m.%Y %H:%M:%S").replace(
+                    tzinfo=timezone.utc
+                )
+                ts_epoch = dt.timestamp()
+            except (ValueError, TypeError):
+                continue
+            if ts_epoch < cutoff:
+                continue
+            _login_attempts[ip].append(ts_epoch)
+            restored += 1
+
+    if restored > 0:
+        logger.info("[brute-force] Восстановлено %d записей из audit_log", restored)
+        if not _login_attempts[ip]:
                 del _login_attempts[ip]
 
 
@@ -324,10 +358,10 @@ def add_security_headers(response):
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
         "script-src 'self' https://cdn.jsdelivr.net; "
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "style-src 'self' 'unsafe-inline'; "
         "connect-src 'self'; "
         "img-src 'self' data:; "
-        "font-src 'self' https://cdn.jsdelivr.net https://fonts.gstatic.com; "
+        "font-src 'self' https://cdn.jsdelivr.net; "
         "frame-ancestors 'none'; "
         "base-uri 'self'; "
         "form-action 'self'"
@@ -382,6 +416,7 @@ _lock       = threading.Lock()
 _history: deque = deque(maxlen=cfg.HISTORY_MAXLEN)
 _sse_lock   = threading.Lock()
 _sse_queues: List[queue.Queue] = []
+_sse_ip_map: Dict[str, List[queue.Queue]] = defaultdict(list)  # ip → очереди
 _system:    Optional[MonitoringSystem] = None
 _simulator: Optional[PumpSimulator]   = None
 _bot:       Optional[TelegramBot]     = None
@@ -396,8 +431,13 @@ _worker_threads: List[threading.Thread] = []
 # ─────────────────────────────────────────────────────────────────────────────
 # DB helpers (через database.py)
 # ─────────────────────────────────────────────────────────────────────────────
+def _utcnow() -> datetime:
+    """Возвращает текущее время с явной timezone UTC."""
+    return datetime.now(timezone.utc)
+
+
 def log_event(event_type: str, message: str) -> None:
-    now = datetime.now().strftime("%H:%M:%S")
+    now = _utcnow().strftime("%H:%M:%S")
     try:
         with get_db() as cur:
             cur.execute(
@@ -409,7 +449,7 @@ def log_event(event_type: str, message: str) -> None:
 
 
 def log_audit(username: str, ip: str, success: bool, reason: str = "") -> None:
-    now = datetime.now().strftime("%d.%m.%Y %H:%M:%S")
+    now = _utcnow().strftime("%d.%m.%Y %H:%M:%S")
     try:
         with get_db() as cur:
             cur.execute(
@@ -608,7 +648,7 @@ def _data_loop() -> None:
             data   = _simulator.generate()
             record = _system.process(data)
             r      = record.report
-            now    = datetime.now().strftime("%H:%M:%S")
+            now    = _utcnow().strftime("%H:%M:%S")
             row = (
                 now,
                 data["vibration"], data["temperature"],
@@ -655,6 +695,7 @@ def init_app(failure_mode: str = "bearing", degradation_rate: float = 0.0004,
             return
         app.config["SESSION_COOKIE_SECURE"] = not http_mode
         init_schema()                        # database.py — пул + таблицы
+        _restore_login_attempts()            # восстановить блокировки IP
         _init_simulator(failure_mode, degradation_rate)
         t1 = threading.Thread(target=_data_loop, daemon=True, name="DataLoop")
         t2 = threading.Thread(target=_cleanup_db, daemon=True, name="DBCleanup")
@@ -681,6 +722,7 @@ def shutdown() -> None:
             except queue.Full:
                 pass
         _sse_queues.clear()
+        _sse_ip_map.clear()
     close_pool()
 
 
@@ -718,6 +760,7 @@ def _predict_rul(health_values: List[float]) -> dict:
 # Routes — Auth
 # ─────────────────────────────────────────────────────────────────────────────
 @app.route("/login", methods=["GET", "POST"])
+@limiter.limit("10 per minute")
 def login():
     reason = request.args.get("reason", "")
     error  = "Сессия истекла — войдите снова" if reason == "timeout" else None
@@ -816,9 +859,26 @@ def index():
 @app.route("/stream")
 @login_required
 def stream():
+    ip = _get_client_ip()
     q_sse: queue.Queue = queue.Queue(maxsize=50)
+
     with _sse_lock:
+        # Лимит общего числа SSE-соединений
+        if len(_sse_queues) >= cfg.MAX_SSE_TOTAL:
+            logger.warning("[sse] отклонено: достигнут глобальный лимит (%d)", cfg.MAX_SSE_TOTAL)
+            return jsonify({"error": "Слишком много подключений"}), 429
+
+        # Лимит SSE-соединений с одного IP
+        ip_queues = _sse_ip_map[ip]
+        # Очистка мёртвых ссылок — очереди, уже удалённые из _sse_queues
+        ip_queues[:] = [qq for qq in ip_queues if qq in _sse_queues]
+        if len(ip_queues) >= cfg.MAX_SSE_PER_IP:
+            logger.warning("[sse] отклонено: IP %s превысил лимит (%d)", ip, cfg.MAX_SSE_PER_IP)
+            return jsonify({"error": "Слишком много подключений с одного IP"}), 429
+
         _sse_queues.append(q_sse)
+        ip_queues.append(q_sse)
+
     session_time = session.get("last_active", time.time())
 
     def generate():
@@ -840,6 +900,14 @@ def stream():
                     _sse_queues.remove(q_sse)
                 except ValueError:
                     pass
+                ip_list = _sse_ip_map.get(ip)
+                if ip_list is not None:
+                    try:
+                        ip_list.remove(q_sse)
+                    except ValueError:
+                        pass
+                    if not ip_list:
+                        _sse_ip_map.pop(ip, None)
 
     return Response(stream_with_context(generate()), mimetype="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
@@ -911,6 +979,7 @@ def api_audit():
 
 @app.route("/report")
 @requires_permission("report")
+@limiter.limit("5 per minute")
 def report():
     if not _REPORTLAB:
         return jsonify({"error": "reportlab не установлен"}), 500
@@ -926,7 +995,7 @@ def report():
         return Paragraph(str(text), style)
     elements = [
         p("Отчёт системы мониторинга РАДАР", sh),
-        p(f"Сформирован: {datetime.now().strftime('%d.%m.%Y %H:%M:%S')} "
+        p(f"Сформирован: {_utcnow().strftime('%d.%m.%Y %H:%M:%S')} "
           f"| {session.get('name', '—')} ({session.get('role', '—')})"),
         Spacer(1, 12),
     ]
@@ -974,12 +1043,13 @@ def report():
     doc.build(elements)
     buf.seek(0)
     return send_file(buf, as_attachment=True,
-                     download_name=f"radar_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
+                     download_name=f"radar_report_{_utcnow().strftime('%Y%m%d_%H%M%S')}.pdf",
                      mimetype="application/pdf")
 
 
 @app.route("/test_alert", methods=["POST"])
 @requires_permission("test_alert")
+@limiter.limit("3 per minute")
 def test_alert():
     msg = "\u26a0\ufe0f Тестовое оповещение: Health=28, V=6.1, T=95"
     log_event(AlertLevel.FAILURE.value, msg)
@@ -990,6 +1060,7 @@ def test_alert():
 # PWA routes
 # ─────────────────────────────────────────────────────────────────────────────
 @app.route("/sw.js")
+@limiter.exempt
 def service_worker():
     return app.send_static_file("sw.js"), 200, {
         "Content-Type": "application/javascript",
@@ -1021,6 +1092,7 @@ def _render_pwa_icon(size: int) -> bytes:
 
 
 @app.route("/pwa/icon/<int:size>")
+@limiter.exempt
 def pwa_icon(size):
     size = max(32, min(size, 1024))
     # matplotlib-рендер занимает ~80мс на иконку. Браузеры запрашивают иконки
@@ -1045,6 +1117,7 @@ def push_public_key():
 
 @app.route("/api/push/subscribe", methods=["POST"])
 @login_required
+@limiter.limit("10 per minute")
 def push_subscribe():
     data = request.get_json(silent=True)
     if not data:

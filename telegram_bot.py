@@ -54,7 +54,7 @@ class TelegramBot:
     def __init__(self, token: str, allowed_chat_id: Optional[str] = None):
         if not token:
             raise ValueError("TelegramBot: пустой token")
-        self.token           = token
+        self._token          = token
         # Если chat_id не задан — бот только отвечает на /help
         self.allowed_chat_id = str(allowed_chat_id) if allowed_chat_id else None
         self._base_url       = f"https://api.telegram.org/bot{token}"
@@ -67,6 +67,19 @@ class TelegramBot:
         self._on_health:  Optional[Callable[[], str]] = None
         self._on_events:  Optional[Callable[[], str]] = None
         self._on_reset:   Optional[Callable[[], str]] = None
+
+    @staticmethod
+    def _mask_token(token: str) -> str:
+        """Маскирует токен, оставляя только первые 4 и последние 4 символа."""
+        if len(token) <= 10:
+            return "***"
+        return f"{token[:4]}...{token[-4:]}"
+
+    def __repr__(self) -> str:
+        return f"TelegramBot(token='{self._mask_token(self._token)}', chat_id={self.allowed_chat_id})"
+
+    def __str__(self) -> str:
+        return self.__repr__()
 
     @classmethod
     def from_env(cls) -> Optional["TelegramBot"]:
@@ -117,6 +130,10 @@ class TelegramBot:
             return False
         return self._send(target, f"🚨 *АЛЕРТ*\n\n{text}", parse_mode="MarkdownV2")
 
+    def _safe_error(self, exc: Exception) -> str:
+        """Возвращает сообщение об ошибке с замаскированным токеном."""
+        return str(exc).replace(self._token, self._mask_token(self._token))
+
     def _send(self, chat_id: str, text: str, parse_mode: str = "MarkdownV2") -> bool:
         if not _REQUESTS_AVAILABLE:
             return False
@@ -128,7 +145,7 @@ class TelegramBot:
             )
             return r.ok
         except _requests.RequestException as exc:
-            logger.warning("Telegram send error: %s", exc)
+            logger.warning("Telegram send error: %s", self._safe_error(exc))
             return False
 
     def _poll_loop(self) -> None:
@@ -138,10 +155,10 @@ class TelegramBot:
                 for update in updates:
                     self._handle_update(update)
             except _requests.RequestException as exc:
-                logger.warning("Telegram poll error: %s", exc)
+                logger.warning("Telegram poll error: %s", self._safe_error(exc))
                 self._stop_event.wait(5)
-            except Exception:
-                logger.exception("Telegram unexpected error")
+            except Exception as exc:
+                logger.error("Telegram unexpected error: %s", self._safe_error(exc))
                 self._stop_event.wait(5)
 
     def _get_updates(self) -> list:

@@ -13,16 +13,14 @@ init_users.py — управление пользователями систем
   python init_users.py delete <user>      — удалить
 """
 
-import base64
 import getpass
-import hashlib
 import json
 import os
+import secrets
 import sys
 
-import bcrypt
-
-from config import USERS_FILE, BCRYPT_ROUNDS, MIN_PASSWORD_LEN
+from auth import hash_password
+from config import USERS_FILE, MIN_PASSWORD_LEN
 
 ROLES = {
     "admin":    "Администратор — полный доступ",
@@ -48,47 +46,53 @@ def save_users(users: dict) -> None:
     print(f"[users] Сохранено в {USERS_FILE}")
 
 
-def _bcrypt_prehash(password: str) -> bytes:
-    # bcrypt усекает пароль до 72 байт; SHA-256 + base64 устраняет это
-    digest = hashlib.sha256(password.encode("utf-8")).digest()
-    return base64.b64encode(digest)
-
-
-def hash_password(password: str) -> str:
-    return bcrypt.hashpw(_bcrypt_prehash(password), bcrypt.gensalt(rounds=BCRYPT_ROUNDS)).decode()
+def _generate_password() -> str:
+    """Генерирует криптографически стойкий случайный пароль."""
+    return secrets.token_urlsafe(16)
 
 
 def create_default_users() -> None:
-    """Создаёт пользователей по умолчанию."""
+    """Создаёт пользователей по умолчанию со случайными паролями."""
     if os.path.exists(USERS_FILE):
         print("[users] Файл users.json уже существует. Пропускаю.")
         return
 
-    users = {
-        "admin": {
-            "password": hash_password("radar2026"),
-            "role":     "admin",
-            "name":     "Администратор",
-            "must_change_password": True,   # FIX #18: принудительная смена
-        },
-        "engineer": {
-            "password": hash_password("engineer123"),
-            "role":     "engineer",
-            "name":     "Инженер",
+    default_accounts = [
+        ("admin",    "admin",    "Администратор"),
+        ("engineer", "engineer", "Инженер"),
+        ("operator", "operator", "Оператор"),
+    ]
+
+    passwords = {}
+    users = {}
+    for username, role, name in default_accounts:
+        pwd = _generate_password()
+        passwords[username] = pwd
+        users[username] = {
+            "password": hash_password(pwd),
+            "role":     role,
+            "name":     name,
             "must_change_password": True,
-        },
-        "operator": {
-            "password": hash_password("operator123"),
-            "role":     "operator",
-            "name":     "Оператор",
-            "must_change_password": True,
-        },
-    }
+        }
+
     save_users(users)
-    print("\n[users] Созданы пользователи по умолчанию:")
-    print("  admin    / radar2026   / Администратор")
-    print("  engineer / engineer123 / Инженер")
-    print("  operator / operator123 / Оператор")
+
+    # Сохраняем пароли во временный файл с ограниченными правами.
+    # Файл предназначен для однократного прочтения администратором.
+    credentials_file = os.path.join(os.path.dirname(USERS_FILE), ".initial_credentials")
+    with open(credentials_file, "w", encoding="utf-8") as f:
+        f.write("# Начальные пароли системы РАДАР\n")
+        f.write("# УДАЛИТЕ ЭТОТ ФАЙЛ после первого входа!\n\n")
+        for username, role, name in default_accounts:
+            f.write(f"{username} / {passwords[username]} / {name}\n")
+    try:
+        os.chmod(credentials_file, 0o600)
+    except OSError:
+        pass
+
+    print("\n[users] Созданы пользователи по умолчанию (со случайными паролями).")
+    print(f"[users] Пароли записаны в: {credentials_file}")
+    print("[users] УДАЛИТЕ этот файл после первого входа!")
     print("\n⚠️  При первом входе система потребует сменить пароль!")
 
 

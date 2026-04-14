@@ -54,5 +54,9 @@ DB_WRITE_INTERVAL   = 10
 DB_RETENTION_HOURS  = _env_int("DB_RETENTION_HOURS", 168)
 DB_CLEANUP_INTERVAL = 3600
 
+# ── SSE ─────────────────────────────────────────────────────────────────────
+MAX_SSE_PER_IP    = _env_int("MAX_SSE_PER_IP", 3)
+MAX_SSE_TOTAL     = _env_int("MAX_SSE_TOTAL", 100)
+
 # ── Сеть ────────────────────────────────────────────────────────────────────
 TRUST_PROXY = os.getenv("TRUST_PROXY", "").lower() in ("1", "true", "yes")

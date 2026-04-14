@@ -92,10 +92,28 @@ def get_db():
 
 
 def q(sql: str) -> str:
-    """Адаптация SQL: ? → %s для PostgreSQL."""
-    if BACKEND == "pg":
-        return sql.replace("?", "%s")
-    return sql
+    """Адаптация SQL: ? → %s для PostgreSQL.
+
+    В отличие от наивного str.replace, корректно пропускает символы '?'
+    внутри строковых литералов (одинарные кавычки), чтобы не ломать
+    запросы вида  WHERE col = 'что-то?'.
+    """
+    if BACKEND != "pg":
+        return sql
+    result: list[str] = []
+    in_quote = False
+    for ch in sql:
+        if ch == "'" and not in_quote:
+            in_quote = True
+            result.append(ch)
+        elif ch == "'" and in_quote:
+            in_quote = False
+            result.append(ch)
+        elif ch == "?" and not in_quote:
+            result.append("%s")
+        else:
+            result.append(ch)
+    return "".join(result)
 
 
 def upsert_sub() -> str:

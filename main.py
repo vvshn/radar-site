@@ -124,9 +124,13 @@ def run_web(args: argparse.Namespace) -> None:
         protocol = "http"
         logger.warning("⚠️  Запуск без HTTPS — только для разработки!")
 
+    host = args.host
+    if host == "0.0.0.0":
+        logger.warning("⚠️  Привязка к 0.0.0.0 — сервер доступен извне!")
+
     logger.info("=" * 55)
     logger.info("  РАДАР — Система мониторинга ЦН-1000-180-3")
-    logger.info("  Адрес: %s://localhost:%d", protocol, args.port)
+    logger.info("  Адрес: %s://%s:%d", protocol, host, args.port)
     # FIX #1: пароль НЕ выводится в лог
     logger.info("  Логин по умолчанию: admin")
     if not args.http:
@@ -137,7 +141,7 @@ def run_web(args: argparse.Namespace) -> None:
     try:
         app.run(
             debug=False,
-            host="0.0.0.0",
+            host=host,
             port=args.port,
             ssl_context=ssl_context,
             use_reloader=False,
@@ -155,6 +159,7 @@ def parse_args() -> argparse.Namespace:
                    choices=["bearing", "seal", "overload"], help="Сценарий отказа")
     p.add_argument("--rate",     type=float, default=0.0004, help="Скорость деградации")
     p.add_argument("--interval", type=float, default=1.0,    help="Интервал (с) [консоль]")
+    p.add_argument("--host",     default="127.0.0.1",        help="Адрес привязки (по умолчанию 127.0.0.1)")
     p.add_argument("--port",     type=int,   default=5000,   help="Порт")
     return p.parse_args()
 

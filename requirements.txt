@@ -1,4 +1,5 @@
 flask>=3.0,<4.0
+flask-limiter>=3.5,<4.0
 flask-wtf>=1.2,<2.0
 gunicorn>=21.2,<23.0
 matplotlib>=3.8,<4.0
@@ -9,5 +10,7 @@ scikit-learn>=1.4,<2.0
 bcrypt>=4.1,<5.0
 cryptography>=42.0,<44.0
 pywebpush>=2.0,<3.0
+# Production: psycopg2 (компилируется из исходников, требует libpq-dev).
+# Docker/разработка: psycopg2-binary допустим, т.к. Dockerfile ставит libpq5.
 psycopg2-binary>=2.9,<3.0
 python-dotenv>=1.0,<2.0
