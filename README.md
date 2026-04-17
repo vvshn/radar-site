@@ -502,15 +502,18 @@ proxy IP читается из `X-Forwarded-For` через ProxyFix (без н�
 
 ```
 default-src 'self'
-script-src 'self' https://cdn.jsdelivr.net          ← без unsafe-inline
-style-src 'self' 'unsafe-inline' https://fonts.googleapis.com
+script-src 'self'                                    ← без unsafe-inline, без CDN
+style-src 'self' 'unsafe-inline'
 connect-src 'self'
 img-src 'self' data:
-font-src 'self' https://cdn.jsdelivr.net https://fonts.gstatic.com
+font-src 'self'
 frame-ancestors 'none'
 base-uri 'self'
 form-action 'self'
 ```
+
+Chart.js самохостится из `/static/vendor/` — CSP без внешних origin'ов,
+supply-chain поверхность минимальна, PWA работает полностью офлайн.
 
 **XSS:** все вставки в DOM через `escapeHtml()`. Поля аудита и событий,
 которые могут содержать username с спец-символами, экранируются и в

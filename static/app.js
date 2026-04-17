@@ -70,14 +70,30 @@
   // ── Skeleton management ───────────────────────────────────────────────────
 
   var firstDataReceived = false;
+  var skeletonTimeoutId = null;
+
+  // Если SSE молчит дольше этого окна, оператор видит «нет данных» вместо
+  // бесконечного shimmer (который на слабых GPU ещё и впустую палит батарею).
+  var SKELETON_TIMEOUT_MS = 10000;
 
   function hideSkeletons() {
     if (firstDataReceived) return;
     firstDataReceived = true;
+    if (skeletonTimeoutId) { clearTimeout(skeletonTimeoutId); skeletonTimeoutId = null; }
     document.querySelectorAll('.skeleton').forEach(function (el) { el.classList.add('hidden'); });
     var svg = $('healthSvg');
     if (svg) svg.classList.remove('hidden');
   }
+
+  function markSkeletonsStale() {
+    if (firstDataReceived) return;
+    document.querySelectorAll('.skeleton').forEach(function (el) {
+      el.classList.add('skeleton-stale');
+    });
+    if (typeof toast === 'function') toast('Нет данных — проверьте подключение', 'warning', 5000);
+  }
+
+  skeletonTimeoutId = setTimeout(markSkeletonsStale, SKELETON_TIMEOUT_MS);
 
   // ── Toast вместо alert() ───────────────────────────────────────────────────
 

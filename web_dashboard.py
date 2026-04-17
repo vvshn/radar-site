@@ -359,14 +359,15 @@ def add_security_headers(response):
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     # CSP без unsafe-inline для script-src — весь JS вынесен в /static/app.js.
     # style-src: 'unsafe-inline' оставлен только для inline `style="..."` атрибутов
-    # на SVG/иконках; chartjs с CDN разрешён script-src.
+    # на SVG/иконках. Chart.js самохостится из /static/vendor/ — внешних CDN нет,
+    # что убирает supply-chain поверхность и позволяет PWA работать офлайн.
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' https://cdn.jsdelivr.net; "
+        "script-src 'self'; "
         "style-src 'self' 'unsafe-inline'; "
         "connect-src 'self'; "
         "img-src 'self' data:; "
-        "font-src 'self' https://cdn.jsdelivr.net; "
+        "font-src 'self'; "
         "frame-ancestors 'none'; "
         "base-uri 'self'; "
         "form-action 'self'; "
