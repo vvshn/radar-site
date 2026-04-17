@@ -478,6 +478,10 @@
     hv.textContent = h.toFixed(1);
     hv.style.color = hColor(h);
 
+    // Динамический title — оператору проще найти нужную вкладку среди
+    // десятка открытых: «RADAR — 72%» вместо одинаковых «RADAR».
+    document.title = 'RADAR — ' + h.toFixed(0) + '%';
+
     const offset = RING_CIRC * (1 - h / 100);
     $('ringFill').setAttribute('stroke-dashoffset', offset);
     $('ringGlow').setAttribute('stroke-dashoffset', offset);
