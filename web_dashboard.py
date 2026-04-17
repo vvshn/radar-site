@@ -350,7 +350,12 @@ def requires_permission(permission: str):
 def add_security_headers(response):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
-    response.headers["X-XSS-Protection"] = "1; mode=block"
+    # X-XSS-Protection: 0 — явно отключаем встроенный XSS-аудитор браузера.
+    # Заголовок устарел; в Chrome <78 и некоторых старых браузерах "1; mode=block"
+    # вводил уязвимости (XS-Leaks, bypass) вместо защиты. Современные браузеры
+    # его игнорируют. Явный "0" предпочтительнее удаления: пресекает возможный
+    # дефолтный XSS-аудитор в legacy-браузерах. От XSS защищает CSP выше.
+    response.headers["X-XSS-Protection"] = "0"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     # CSP без unsafe-inline для script-src — весь JS вынесен в /static/app.js.
     # style-src: 'unsafe-inline' оставлен только для inline `style="..."` атрибутов
@@ -364,7 +369,16 @@ def add_security_headers(response):
         "font-src 'self' https://cdn.jsdelivr.net; "
         "frame-ancestors 'none'; "
         "base-uri 'self'; "
-        "form-action 'self'"
+        "form-action 'self'; "
+        # Отчёты о нарушениях CSP в /api/csp-report.
+        # report-uri — legacy (широкая совместимость), report-to — Reporting API.
+        "report-uri /api/csp-report; "
+        "report-to csp-endpoint"
+    )
+    # Report-To определяет group для report-to/Reporting-Endpoints
+    response.headers["Report-To"] = (
+        '{"group":"csp-endpoint","max_age":10886400,'
+        '"endpoints":[{"url":"/api/csp-report"}]}'
     )
     if app.config.get("SESSION_COOKIE_SECURE"):
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
@@ -884,14 +898,17 @@ def stream():
     def generate():
         try:
             yield f"data: {json.dumps({'type': 'connected'})}\n\n"
-            cnt = 0
             while not _stop_event.is_set():
+                # Проверка session timeout на КАЖДОЙ итерации (и на сообщении,
+                # и на heartbeat). Раньше проверялось каждые 60 сообщений —
+                # пользователь с истекшей сессией мог продолжать получать
+                # до ~60 следующих событий. Теперь соединение рвётся сразу.
+                if time.time() - session_time > cfg.SESSION_TIMEOUT:
+                    yield f"data: {json.dumps({'type': 'session_expired'})}\n\n"
+                    break
                 try:
                     msg = q_sse.get(timeout=15)
                     yield msg
-                    cnt += 1
-                    if cnt % 60 == 0 and time.time() - session_time > cfg.SESSION_TIMEOUT:
-                        break
                 except queue.Empty:
                     yield ": heartbeat\n\n"
         finally:
@@ -1125,6 +1142,79 @@ def push_subscribe():
     if save_subscription(data, username=session.get("username", "")):
         return jsonify({"status": "subscribed"})
     return jsonify({"error": "Неверный формат"}), 400
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# CSP violation reporting
+# ─────────────────────────────────────────────────────────────────────────────
+# Максимальный размер CSP-отчёта: защита от DoS через гигантские тела.
+# Реальные отчёты укладываются в ~1KB, 8KB с большим запасом.
+_CSP_REPORT_MAX_BYTES = 8192
+
+
+def _log_csp_report(report: dict) -> None:
+    """Логирует один CSP-violation. Все значения усекаются, чтобы
+    злонамеренный клиент не мог забить диск через длинные поля."""
+    def _s(v, n: int = 200) -> str:
+        return str(v)[:n] if v is not None else ""
+    # Legacy (application/csp-report) и Reporting API (reports+json)
+    # используют разные имена полей — проверяем оба.
+    logger.warning(
+        "[csp-violation] uri=%s directive=%s blocked=%s source=%s line=%s ua=%s",
+        _s(report.get("document-uri") or report.get("documentURL")),
+        _s(report.get("violated-directive") or report.get("effectiveDirective")),
+        _s(report.get("blocked-uri")   or report.get("blockedURL")),
+        _s(report.get("source-file")   or report.get("sourceFile")),
+        _s(report.get("line-number")   or report.get("lineNumber"), 20),
+        _s(request.headers.get("User-Agent", ""), 120),
+    )
+
+
+@app.route("/api/csp-report", methods=["POST"])
+@csrf.exempt
+@limiter.limit("120 per minute")
+def csp_report():
+    """
+    Приём отчётов о нарушениях Content-Security-Policy.
+
+    Вызывается браузером автоматически при срабатывании CSP, поэтому:
+      * login НЕ требуется (у браузера нет session cookie в этом запросе
+        при некоторых типах нарушений);
+      * CSRF-проверка отключена (отчёт не инициирован пользователем);
+      * лимит 120/мин — одна страница может сгенерировать несколько отчётов,
+        но больший поток — почти наверняка DoS/флуд, который нужно отсечь.
+    """
+    # Ранний отказ для слишком больших тел (до парсинга).
+    cl = request.content_length or 0
+    if cl > _CSP_REPORT_MAX_BYTES:
+        return "", 413
+
+    data = request.get_json(force=True, silent=True)
+    if data is None:
+        return "", 400
+
+    # Legacy: {"csp-report": {...}}
+    # Reporting API: [{"type": "csp-violation", "body": {...}}, ...]
+    reports: List[dict] = []
+    if isinstance(data, list):
+        for item in data:
+            if isinstance(item, dict):
+                body = item.get("body") if isinstance(item.get("body"), dict) else item
+                reports.append(body)
+    elif isinstance(data, dict):
+        if isinstance(data.get("csp-report"), dict):
+            reports.append(data["csp-report"])
+        else:
+            reports.append(data)
+
+    if not reports:
+        return "", 400
+
+    for r in reports:
+        if isinstance(r, dict):
+            _log_csp_report(r)
+
+    return "", 204
 
 
 # ─────────────────────────────────────────────────────────────────────────────

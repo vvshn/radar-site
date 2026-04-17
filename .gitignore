@@ -68,7 +68,7 @@ key.pem
 *.sqlite
 *.sqlite3
 monitoring.db
-
+execute.txt
 # ── Docker ──────────────────────────────────────────────────────────────────
 docker-compose.override.yml
 

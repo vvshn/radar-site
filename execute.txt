@@ -43,3 +43,10 @@ docker-compose up --build
 ── ТРЕБОВАНИЯ ──────────────────────────────────────────────────
 
 Python 3.9 или выше
+
+── POSTGRES ──────────────────────────────────────────────────
+brew install postgresql - установка
+brew services start postgresql - запуск сервиса
+CREATE ROLE radar WITH LOGIN PASSWORD 'radar'; - создание пользователя
+ALTER ROLE radar CREATEDB; - права пользователя
+CREATE DATABASE radar OWNER radar; - создание БД под пользователя
