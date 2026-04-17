@@ -1,488 +1,118 @@
+{#
+  Параметр-карточки собираются из одного списка: при добавлении нового
+  параметра не нужно дублировать разметку. Цвет выставляется классом
+  .pcard--<color> (см. /static/dashboard.css), задержка появления —
+  классом .si-N (stagger).
+#}
+{% set params = [
+    ('vib',  'icon-vib',  'red',    'Вибрация',    'Среднеквадратичное значение вибрации (мм/с). Превышение указывает на механические неисправности подшипников, дисбаланс ротора', 'мм/с', 'vVib',  'skVib',  'trVib',  'уровень вибрации'),
+    ('temp', 'icon-temp', 'orange', 'Температура', 'Температура корпуса подшипника (°C). Рост температуры может указывать на износ или проблемы со смазкой', '°C',   'vTemp', 'skTemp', 'trTemp', 'температура корпуса'),
+    ('pres', 'icon-pres', 'blue',   'Давл.нагн.',  'Давление на выходе насоса (бар). Снижение может указывать на износ рабочих колес или кавитацию', 'бар',  'vPres', 'skPres', 'trPres', 'давление нагнетания'),
+    ('suct', 'icon-suct', 'green',  'Давл.всас.',  'Давление на входе насоса (бар). Низкое значение может вызвать кавитацию и повреждение оборудования', 'бар',  'vSuct', 'skSuct', 'trSuct', 'давление всасывания'),
+    ('curr', 'icon-curr', 'purple', 'Ток',         'Потребляемый электродвигателем ток (А). Отклонения от нормы указывают на изменение нагрузки или проблемы с двигателем', 'А',    'vCurr', 'skCurr', 'trCurr', 'потребляемый ток'),
+] %}
+{#
+  Пункты нижней навигации — также в одной структуре, чтобы порядок и
+  aria-current="page" не расходились между мобильной и десктопной
+  версиями. id таба в bottom-nav совпадает с id секции.
+#}
+{% set nav = [
+    ('pageDash',    'icon-grid',     'Дашборд',  'Панель мониторинга'),
+    ('pageCharts',  'icon-bars',     'Графики',  'Графики'),
+    ('pageEvents',  'icon-list',     'События',  'События'),
+    ('pageActions', 'icon-settings', 'Ещё',      'Дополнительные действия'),
+] %}
+{#
+  Графики с проверкой семантики: tabs → tabpanels. aria-controls у таба
+  указывает на id соответствующего tabpanel, aria-labelledby у panel —
+  обратно на id таба.
+#}
+{% set charts = [
+    ('vibration',        'Вибрация',    'График вибрации'),
+    ('temperature',      'Температура', 'График температуры'),
+    ('pressure',         'Давл.нагн.',  'График давления нагнетания'),
+    ('suction_pressure', 'Давл.всас.',  'График давления всасывания'),
+    ('current',          'Ток',         'График тока'),
+    ('health',           'Здоровье',    'График здоровья оборудования'),
+] %}
 <!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1.0,user-scalable=no,viewport-fit=cover">
+{# user-scalable=no удалён: блокер WCAG 1.4.4 (Resize Text).
+   Вёрстка при zoom не ломается благодаря rem-подобным размерам и overflow. #}
+<meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover">
 <meta name="theme-color" content="#09090b" id="themeColorMeta">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="/static/manifest.json">
 <link rel="apple-touch-icon" href="/pwa/icon/192">
 <link href="/static/fonts/fonts.css" rel="stylesheet">
+<link href="/static/dashboard.css" rel="stylesheet">
 <title>RADAR</title>
 <meta name="csrf-token" content="{{ csrf_token() }}">
 <script src="/static/theme-init.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"
         integrity="sha384-jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ"
         crossorigin="anonymous"></script>
-<style>
-/* ═══════════════════════════════════════════
-   DARK THEME (default) — Apple-inspired
-   ═══════════════════════════════════════════ */
-:root,
-[data-theme="dark"]{
-  --bg:#09090b;--bg-secondary:#0a0a0c;--bg-tertiary:#0f0f11;
-  --surface:rgba(24,24,27,.6);--surface-solid:#18181b;--surface-2:rgba(39,39,42,.5);
-  --surface-hover:rgba(39,39,42,.7);
-  --border:rgba(63,63,70,.4);--border-h:rgba(82,82,91,.5);--border-subtle:rgba(63,63,70,.25);
-  --text:#fafafa;--text-2:#a1a1aa;--text-3:#71717a;--text-4:#52525b;
-  --green:#4ade80;--green-dim:rgba(74,222,128,.08);
-  --yellow:#fbbf24;--yellow-dim:rgba(251,191,36,.08);
-  --orange:#fb923c;--orange-dim:rgba(251,146,60,.08);
-  --red:#f87171;--red-dim:rgba(248,113,113,.08);
-  --blue:#60a5fa;--blue-dim:rgba(96,165,250,.08);
-  --purple:#a78bfa;--purple-dim:rgba(167,139,250,.08);
-  --cyan:#67e8f9;--cyan-dim:rgba(103,232,249,.08);
-  --shadow-sm:0 1px 2px rgba(0,0,0,.3);
-  --shadow-md:0 4px 12px rgba(0,0,0,.4);
-  --shadow-lg:0 8px 32px rgba(0,0,0,.5);
-  --shadow-xl:0 24px 48px rgba(0,0,0,.6);
-  --glass-bg:rgba(9,9,11,.85);--glass-border:rgba(63,63,70,.4);
-  --noise-opacity:.025;
-  --safe-b:env(safe-area-inset-bottom,0px);
-  --mono:'JetBrains Mono',monospace;
-  --transition-theme:color .3s ease,background-color .3s ease,border-color .3s ease,box-shadow .3s ease;
-}
-
-/* ═══════════════════════════════════════════
-   LIGHT THEME — Apple-inspired
-   ═══════════════════════════════════════════ */
-[data-theme="light"]{
-  --bg:#f5f5f7;--bg-secondary:#ffffff;--bg-tertiary:#f0f0f2;
-  --surface:rgba(255,255,255,.72);--surface-solid:#ffffff;--surface-2:rgba(245,245,247,.8);
-  --surface-hover:rgba(245,245,247,.9);
-  --border:rgba(0,0,0,.08);--border-h:rgba(0,0,0,.12);--border-subtle:rgba(0,0,0,.05);
-  --text:#1d1d1f;--text-2:#6e6e73;--text-3:#86868b;--text-4:#aeaeb2;
-  --green:#34c759;--green-dim:rgba(52,199,89,.1);
-  --yellow:#ff9500;--yellow-dim:rgba(255,149,0,.08);
-  --orange:#ff6b35;--orange-dim:rgba(255,107,53,.08);
-  --red:#ff3b30;--red-dim:rgba(255,59,48,.08);
-  --blue:#007aff;--blue-dim:rgba(0,122,255,.06);
-  --purple:#af52de;--purple-dim:rgba(175,82,222,.08);
-  --cyan:#5ac8fa;--cyan-dim:rgba(90,200,250,.08);
-  --shadow-sm:0 1px 3px rgba(0,0,0,.06),0 1px 2px rgba(0,0,0,.04);
-  --shadow-md:0 4px 14px rgba(0,0,0,.08),0 2px 6px rgba(0,0,0,.04);
-  --shadow-lg:0 10px 40px rgba(0,0,0,.1),0 4px 12px rgba(0,0,0,.05);
-  --shadow-xl:0 20px 60px rgba(0,0,0,.12),0 8px 20px rgba(0,0,0,.06);
-  --glass-bg:rgba(255,255,255,.8);--glass-border:rgba(0,0,0,.08);
-  --noise-opacity:.015;
-}
-*{margin:0;padding:0;box-sizing:border-box}
-html{height:100%;overflow:hidden}
-body{font-family:'Inter',system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);
-  height:100%;display:flex;flex-direction:column;overflow:hidden;-webkit-user-select:none;user-select:none;
-  transition:var(--transition-theme)}
-
-/* ── Noise ── */
-body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;opacity:var(--noise-opacity);
-  background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  transition:opacity .3s ease}
-
-/* ── Header — Apple glassmorphism ── */
-.header{background:var(--glass-bg);backdrop-filter:blur(20px) saturate(180%);-webkit-backdrop-filter:blur(20px) saturate(180%);
-  border-bottom:1px solid var(--glass-border);padding:0 20px;height:52px;display:flex;align-items:center;
-  justify-content:space-between;flex-shrink:0;z-index:100;position:relative;
-  transition:var(--transition-theme)}
-.header-left{display:flex;align-items:center;gap:12px}
-.logo-mark{display:flex;align-items:center;gap:10px}
-.logo-icon{width:24px;height:24px;border-radius:6px;background:var(--text);
-  display:flex;align-items:center;justify-content:center;flex-shrink:0}
-.logo-icon svg{width:14px;height:14px;stroke:var(--bg)}
-.header h1{font-size:13px;font-weight:700;letter-spacing:4px;color:var(--text);text-transform:uppercase}
-.conn{font-size:11px;padding:4px 10px;border-radius:8px;font-weight:500;font-family:var(--mono);
-  display:flex;align-items:center;gap:6px}
-.conn-ok{color:var(--green);background:var(--green-dim);border:1px solid rgba(74,222,128,.15)}
-.conn-err{color:var(--red);background:var(--red-dim);border:1px solid rgba(248,113,113,.15)}
-.conn-dot{width:6px;height:6px;border-radius:50%;background:currentColor}
-.conn-ok .conn-dot{animation:pulse 2s ease infinite}
-@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
-.header-right{display:flex;align-items:center;gap:16px;font-size:12px}
-.header-right a{color:var(--text-3);text-decoration:none;font-weight:500;transition:color .2s}
-.header-right a:hover{color:var(--red)}
-.user-name{color:var(--text-2);font-weight:500;font-size:12px}
-
-/* ── Content ── */
-.content{flex:1;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;
-  padding-bottom:calc(56px + var(--safe-b));position:relative;z-index:1}
-.page{display:none;padding:16px 16px 0}
-.page.active{display:block}
-
-/* ── Card — Apple-style with soft shadows ── */
-.card{background:var(--surface);border:1px solid var(--border);border-radius:16px;
-  transition:var(--transition-theme);box-shadow:var(--shadow-sm)}
-.card:hover{border-color:var(--border-h);box-shadow:var(--shadow-md)}
-
-/* ── Health Hero ── */
-.hero{text-align:center;padding:32px 16px 20px}
-.health-ring-wrap{position:relative;width:160px;height:160px;margin:0 auto}
-.health-ring-wrap svg{width:100%;height:100%}
-.ring-track{fill:none;stroke:rgba(255,255,255,.04);stroke-width:5}
-.ring-fill{fill:none;stroke-width:5;stroke-linecap:round;
-  transition:stroke-dashoffset .8s cubic-bezier(.4,0,.2,1),stroke .5s}
-.ring-glow{fill:none;stroke-width:12;stroke-linecap:round;opacity:.1;
-  filter:blur(8px);transition:stroke-dashoffset .8s,stroke .5s}
-.health-val{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center}
-.health-val .hv-num{font-family:var(--mono);font-size:40px;font-weight:700;line-height:1;
-  transition:color .5s;letter-spacing:-1px}
-.health-val .hv-label{font-size:10px;color:var(--text-3);text-transform:uppercase;
-  letter-spacing:2px;margin-top:4px;font-weight:500}
-.hero-status{display:inline-flex;align-items:center;gap:6px;padding:6px 16px;border-radius:8px;
-  font-size:11px;font-weight:600;margin-top:14px;text-transform:uppercase;letter-spacing:1px;
-  transition:all .3s;border:1px solid var(--border)}
-.hero-row{display:flex;justify-content:center;gap:32px;margin-top:20px}
-.hero-mini{text-align:center}
-.hero-mini .hm-val{font-family:var(--mono);font-size:15px;font-weight:500;color:var(--text)}
-.hero-mini .hm-lbl{font-size:9px;color:var(--text-3);text-transform:uppercase;letter-spacing:1.5px;
-  margin-top:3px;font-weight:500}
-.hero-mini .hm-val::after{content:'';display:block}
-
-/* ── Param Cards ── */
-.params-scroll{display:flex;gap:8px;padding:4px 16px 20px;overflow-x:auto;
-  -webkit-overflow-scrolling:touch;scroll-snap-type:x mandatory}
-.params-scroll::-webkit-scrollbar{display:none}
-.pcard{flex:0 0 130px;scroll-snap-align:start;padding:16px;border-radius:14px}
-.pcard .pc-icon{width:32px;height:32px;border-radius:8px;display:flex;align-items:center;
-  justify-content:center;margin-bottom:12px}
-.pcard .pc-icon svg{width:16px;height:16px}
-.pcard .pc-label{font-size:10px;color:var(--text-3);text-transform:uppercase;
-  letter-spacing:1px;font-weight:500}
-.pcard .pc-val{font-family:var(--mono);font-size:22px;font-weight:700;margin-top:4px;
-  letter-spacing:-.5px}
-.pcard .pc-unit{font-size:11px;color:var(--text-3);font-weight:400;font-family:'Inter',sans-serif;
-  margin-left:2px}
-
-/* ── Charts ── */
-.chart-tabs{display:flex;gap:4px;padding:4px 16px;overflow-x:auto;-webkit-overflow-scrolling:touch}
-.chart-tabs::-webkit-scrollbar{display:none}
-.chart-tab{flex:0 0 auto;padding:7px 14px;border-radius:8px;font-size:12px;font-weight:500;
-  background:transparent;border:1px solid transparent;color:var(--text-3);cursor:pointer;
-  white-space:nowrap;transition:all .2s}
-.chart-tab:hover{color:var(--text-2)}
-.chart-tab.active{background:var(--surface);border-color:var(--border);color:var(--text)}
-.chart-area{padding:8px 16px}
-.chart-box{padding:16px;height:240px;position:relative;border-radius:14px}
-.chart-box canvas{width:100%!important;height:100%!important}
-
-/* ── Events ── */
-.events-list{padding:0 16px}
-.section-title{font-size:11px;font-weight:600;color:var(--text-3);text-transform:uppercase;
-  letter-spacing:2px;margin-bottom:12px}
-.event-item{background:var(--surface);border:1px solid var(--border);border-radius:12px;
-  padding:12px 14px;margin-bottom:6px;border-left:2px solid var(--border);
-  transition:all .2s;animation:slideIn .25s ease}
-@keyframes slideIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-.event-item.ev-warning{border-left-color:var(--yellow)}
-.event-item.ev-critical{border-left-color:var(--orange)}
-.event-item.ev-failure{border-left-color:var(--red)}
-.ev-head{display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px;font-weight:500}
-.ev-head span:first-child{color:var(--text-3);font-family:var(--mono);font-size:10px}
-.ev-head span:last-child{color:var(--text-3);font-weight:600;text-transform:uppercase;letter-spacing:.5px;font-size:10px}
-.ev-body{font-size:12px;color:var(--text-2);word-break:break-word;line-height:1.5}
-
-/* ── Actions ── */
-.actions-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0 16px}
-.action-btn{padding:20px 16px;text-align:center;cursor:pointer;text-decoration:none;
-  color:var(--text);border-radius:14px;transition:all .15s}
-.action-btn:hover{border-color:var(--border-h);transform:translateY(-1px);
-  box-shadow:0 4px 12px rgba(0,0,0,.2)}
-.action-btn:active{transform:scale(.98)}
-.action-btn .ab-icon{width:40px;height:40px;border-radius:10px;background:rgba(63,63,70,.3);
-  display:flex;align-items:center;justify-content:center;margin:0 auto 10px}
-.action-btn .ab-icon svg{width:18px;height:18px;color:var(--text-2)}
-.action-btn .ab-text{font-size:12px;font-weight:500;color:var(--text-3)}
-.install-banner{margin:16px;padding:20px;background:rgba(39,39,42,.3);
-  border:1px solid var(--border);border-radius:14px;display:none;text-align:center}
-.install-banner.show{display:block}
-.install-btn{padding:10px 28px;background:var(--text);color:var(--bg);
-  border:none;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;margin-top:12px;
-  font-family:'Inter',sans-serif;transition:opacity .15s}
-.install-btn:hover{opacity:.9}
-
-/* ── Bottom Nav ── */
-.bottom-nav{position:fixed;bottom:0;left:0;right:0;background:rgba(9,9,11,.85);
-  backdrop-filter:blur(20px) saturate(1.2);-webkit-backdrop-filter:blur(20px) saturate(1.2);
-  border-top:1px solid var(--border);display:flex;padding-bottom:var(--safe-b);z-index:200}
-.nav-item{flex:1;display:flex;flex-direction:column;align-items:center;
-  padding:8px 0 6px;cursor:pointer;color:var(--text-4);font-size:9px;
-  font-weight:500;transition:color .2s;gap:4px;letter-spacing:.5px;position:relative;
-  text-transform:uppercase}
-.nav-item.active{color:var(--text)}
-.nav-item.active::before{content:'';position:absolute;top:-1px;width:20px;height:1.5px;
-  background:var(--text);border-radius:2px}
-.nav-item svg{width:18px;height:18px;stroke-width:1.5}
-
-/* ── Desktop ── */
-@media(min-width:960px){
-  .bottom-nav{display:none}
-  .content{padding-bottom:0;display:grid;grid-template-columns:1fr 340px;
-    gap:0;padding:20px 24px;overflow-y:auto}
-  .page{display:block!important;padding:0}
-  #pageDash{grid-column:1;grid-row:1}
-  #pageCharts{grid-column:1;grid-row:2}
-  #pageEvents{grid-column:2;grid-row:1/3;padding-left:20px;max-height:calc(100vh - 80px);overflow-y:auto}
-  #pageActions{grid-column:1/3;grid-row:3;padding-top:16px}
-  .hero{padding:12px 0}
-  .health-ring-wrap{width:130px;height:130px}
-  .health-val .hv-num{font-size:32px}
-  .params-scroll{justify-content:center;overflow:visible;padding:4px 0 12px}
-  .pcard{flex:0 1 140px}
-  .chart-area{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:0}
-  .chart-box{height:190px;display:block!important}
-  .chart-tabs{display:none}
-  .actions-grid{grid-template-columns:repeat(auto-fit,minmax(130px,1fr));max-width:100%}
-  .install-banner{max-width:480px;margin:12px auto}
-}
-
-/* ── Theme Toggle ── */
-.theme-toggle{width:36px;height:36px;border-radius:10px;border:1px solid var(--border);
-  background:var(--surface-2);cursor:pointer;display:flex;align-items:center;justify-content:center;
-  color:var(--text-2);transition:var(--transition-theme);flex-shrink:0;position:relative;overflow:hidden}
-.theme-toggle:hover{border-color:var(--border-h);background:var(--surface-hover);color:var(--text)}
-.theme-toggle:active{transform:scale(.95)}
-.theme-toggle svg{width:18px;height:18px;position:absolute;
-  transition:transform .4s cubic-bezier(.4,0,.2,1),opacity .3s ease}
-.theme-toggle .icon-sun{opacity:1;transform:rotate(0deg)}
-.theme-toggle .icon-moon{opacity:0;transform:rotate(-90deg)}
-[data-theme="light"] .theme-toggle .icon-sun{opacity:0;transform:rotate(90deg)}
-[data-theme="light"] .theme-toggle .icon-moon{opacity:1;transform:rotate(0deg)}
-
-/* ── Scrollbar ── */
-::-webkit-scrollbar{width:3px}
-::-webkit-scrollbar-track{background:transparent}
-::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
-
-/* ── Toast Notifications ── */
-.toast-container{position:fixed;top:60px;right:16px;z-index:9999;display:flex;flex-direction:column;gap:8px;pointer-events:none}
-.toast{pointer-events:auto;padding:12px 16px;border-radius:12px;background:rgba(24,24,27,.95);
-  backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
-  border:1px solid var(--border);box-shadow:0 8px 32px rgba(0,0,0,.4);
-  display:flex;align-items:center;gap:10px;font-size:13px;font-weight:500;
-  transform:translateX(120%);opacity:0;transition:all .3s cubic-bezier(.4,0,.2,1);
-  max-width:320px;color:var(--text)}
-.toast.show{transform:translateX(0);opacity:1}
-.toast.removing{transform:translateX(120%);opacity:0}
-.toast-icon{flex-shrink:0;width:18px;height:18px}
-.toast-icon svg{width:100%;height:100%}
-.toast.toast-success{border-color:rgba(74,222,128,.2)}
-.toast.toast-success .toast-icon svg{stroke:var(--green)}
-.toast.toast-error{border-color:rgba(248,113,113,.2)}
-.toast.toast-error .toast-icon svg{stroke:var(--red)}
-.toast.toast-info{border-color:rgba(96,165,250,.2)}
-.toast.toast-info .toast-icon svg{stroke:var(--blue)}
-.toast.toast-warning{border-color:rgba(251,191,36,.2)}
-.toast.toast-warning .toast-icon svg{stroke:var(--yellow)}
-
-/* ── Skeleton Loaders ── */
-@keyframes shimmer{0%{background-position:-200% 0}100%{background-position:200% 0}}
-.skeleton{background:linear-gradient(90deg,rgba(63,63,70,.2) 25%,rgba(63,63,70,.4) 50%,rgba(63,63,70,.2) 75%);
-  background-size:200% 100%;animation:shimmer 1.5s ease-in-out infinite;border-radius:8px}
-.skeleton-ring{width:160px;height:160px;margin:0 auto;border-radius:50%}
-.skeleton-mini{width:60px;height:18px;margin:0 auto}
-.skeleton-pcard-icon{width:32px;height:32px;border-radius:8px}
-.skeleton-pcard-label{width:50px;height:10px;margin-top:12px}
-.skeleton-pcard-val{width:70px;height:22px;margin-top:4px}
-.skeleton-event{width:100%;height:50px;border-radius:12px}
-.skeleton-chart{width:100%;height:240px;border-radius:14px}
-.skeleton.hidden,.skeleton-ring.hidden,.skeleton-mini.hidden{display:none}
-
-/* ── Focus Styles ── */
-*:focus-visible{outline:2px solid var(--text);outline-offset:2px;border-radius:4px}
-.nav-item:focus-visible{outline-offset:4px}
-.chart-tab:focus-visible{outline-offset:2px}
-
-/* ── Trend Arrows ── */
-.trend{font-size:12px;font-family:var(--mono);margin-left:4px;opacity:.7}
-.trend-up{color:var(--red)}
-.trend-down{color:var(--green)}
-.trend-stable{color:var(--text-3)}
-
-/* ── Tooltip ── */
-.tooltip-wrap{position:relative;display:inline-flex;align-items:center;gap:4px}
-.tooltip-icon{width:14px;height:14px;border-radius:50%;background:rgba(63,63,70,.3);
-  display:inline-flex;align-items:center;justify-content:center;cursor:help;
-  color:var(--text-3);font-size:10px;font-weight:700;font-family:var(--mono);
-  transition:all .2s;flex-shrink:0}
-.tooltip-icon:hover{background:rgba(63,63,70,.5);color:var(--text-2)}
-.tooltip-text{visibility:hidden;opacity:0;position:absolute;bottom:calc(100% + 8px);left:50%;
-  transform:translateX(-50%);padding:8px 12px;border-radius:8px;background:rgba(24,24,27,.95);
-  border:1px solid var(--border);font-size:11px;font-weight:400;color:var(--text-2);
-  z-index:1000;pointer-events:none;transition:all .2s;
-  box-shadow:0 4px 16px rgba(0,0,0,.3);font-family:'Inter',sans-serif;
-  line-height:1.4;max-width:200px;white-space:normal;text-align:center}
-.tooltip-text::after{content:'';position:absolute;top:100%;left:50%;transform:translateX(-50%);
-  border:5px solid transparent;border-top-color:var(--border)}
-.tooltip-wrap:hover .tooltip-text{visibility:visible;opacity:1}
-
-/* ── Event Filters ── */
-.events-header{padding:0 16px 12px}
-.event-filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
-.filter-btn{padding:6px 12px;border-radius:8px;font-size:11px;font-weight:600;
-  background:transparent;border:1px solid var(--border);color:var(--text-3);
-  cursor:pointer;transition:all .2s;text-transform:uppercase;letter-spacing:.5px;
-  font-family:'Inter',sans-serif}
-.filter-btn:hover{border-color:var(--border-h);color:var(--text-2)}
-.filter-btn.active{background:var(--surface);border-color:var(--text-3);color:var(--text)}
-.filter-btn.filter-warning.active{background:var(--yellow-dim);border-color:rgba(251,191,36,.3);color:var(--yellow)}
-.filter-btn.filter-critical.active{background:var(--orange-dim);border-color:rgba(251,146,60,.3);color:var(--orange)}
-.filter-btn.filter-failure.active{background:var(--red-dim);border-color:rgba(248,113,113,.3);color:var(--red)}
-.filter-btn .fcount{display:inline-block;margin-left:4px;padding:1px 5px;border-radius:4px;
-  font-size:9px;background:rgba(255,255,255,.08);min-width:16px;text-align:center}
-.events-search{position:relative}
-.events-search input{width:100%;padding:8px 12px 8px 32px;border-radius:8px;
-  border:1px solid var(--border);background:var(--surface-2);color:var(--text);
-  font-size:12px;font-family:'Inter',sans-serif;outline:none;transition:all .2s}
-.events-search input:focus{border-color:var(--text-3);background:rgba(39,39,42,.8)}
-.events-search input::placeholder{color:var(--text-4)}
-.events-search-icon{position:absolute;left:10px;top:50%;transform:translateY(-50%);
-  color:var(--text-4);pointer-events:none}
-.events-search-icon svg{width:14px;height:14px}
-.load-more-btn{width:100%;padding:12px;border-radius:10px;border:1px solid var(--border);
-  background:transparent;color:var(--text-2);font-size:12px;font-weight:600;
-  cursor:pointer;transition:all .2s;font-family:'Inter',sans-serif;margin-top:8px}
-.load-more-btn:hover{background:var(--surface);border-color:var(--border-h)}
-.load-more-btn:active{transform:scale(.98)}
-.load-more-btn:disabled{opacity:.4;cursor:not-allowed}
-.events-stats{display:flex;gap:12px;padding:8px 16px;font-size:10px;color:var(--text-3);
-  text-transform:uppercase;letter-spacing:.5px}
-.events-stats span{display:flex;align-items:center;gap:4px}
-.events-stats .dot{width:6px;height:6px;border-radius:50%;display:inline-block}
-
-/* ── Pull to Refresh ── */
-.pull-indicator{position:fixed;top:-50px;left:50%;transform:translateX(-50%);
-  width:40px;height:40px;border-radius:50%;background:var(--surface);
-  border:1px solid var(--border);display:flex;align-items:center;justify-content:center;
-  z-index:150;transition:top .3s cubic-bezier(.4,0,.2,1);
-  box-shadow:0 4px 16px rgba(0,0,0,.3)}
-.pull-indicator.visible{top:60px}
-.pull-indicator svg{width:20px;height:20px;color:var(--text-2);
-  transition:transform .3s}
-.pull-indicator.spinning svg{animation:spin 1s linear infinite}
-@keyframes spin{to{transform:rotate(360deg)}}
-.pull-indicator.done svg{color:var(--green)}
-
-/* ── Stagger Animations ── */
-@keyframes fadeSlideUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
-.stagger-item{opacity:0;animation:fadeSlideUp .4s cubic-bezier(.4,0,.2,1) forwards}
-.stagger-item:nth-child(1){animation-delay:.0s}
-.stagger-item:nth-child(2){animation-delay:.05s}
-.stagger-item:nth-child(3){animation-delay:.1s}
-.stagger-item:nth-child(4){animation-delay:.15s}
-.stagger-item:nth-child(5){animation-delay:.2s}
-.stagger-item:nth-child(6){animation-delay:.25s}
-.stagger-item:nth-child(7){animation-delay:.3s}
-.stagger-item:nth-child(8){animation-delay:.35s}
-.stagger-item:nth-child(9){animation-delay:.4s}
-.stagger-item:nth-child(10){animation-delay:.45s}
-
-/* ── Password Toggle ── */
-.pwd-field{position:relative}
-.pwd-toggle{position:absolute;right:12px;top:50%;transform:translateY(-50%);
-  background:none;border:none;cursor:pointer;color:var(--text-3);
-  padding:4px;display:flex;align-items:center;transition:color .2s}
-.pwd-toggle:hover{color:var(--text-2)}
-.pwd-toggle svg{width:18px;height:18px}
-
-/* ── Light Theme Overrides ── */
-[data-theme="light"] .ring-track{stroke:rgba(0,0,0,.06)}
-[data-theme="light"] .bottom-nav{background:rgba(255,255,255,.88);border-top-color:rgba(0,0,0,.08)}
-[data-theme="light"] .toast{background:rgba(255,255,255,.95);border-color:var(--border);
-  box-shadow:var(--shadow-lg)}
-[data-theme="light"] .action-btn .ab-icon{background:rgba(0,0,0,.04)}
-[data-theme="light"] .install-banner{background:rgba(245,245,247,.6)}
-[data-theme="light"] .filter-btn .fcount{background:rgba(0,0,0,.05)}
-[data-theme="light"] .events-search input:focus{background:rgba(255,255,255,.95);border-color:var(--blue)}
-[data-theme="light"] .pull-indicator{background:var(--surface-solid);box-shadow:var(--shadow-md)}
-[data-theme="light"] .tooltip-text{background:rgba(255,255,255,.96);box-shadow:var(--shadow-md)}
-[data-theme="light"] .tooltip-text::after{border-top-color:rgba(0,0,0,.08)}
-[data-theme="light"] .tooltip-icon{background:rgba(0,0,0,.05)}
-[data-theme="light"] .skeleton{background:linear-gradient(90deg,rgba(0,0,0,.04) 25%,rgba(0,0,0,.08) 50%,rgba(0,0,0,.04) 75%)}
-[data-theme="light"] .conn-ok{border-color:rgba(52,199,89,.2)}
-[data-theme="light"] .conn-err{border-color:rgba(255,59,48,.2)}
-
-/* ── Desktop Header Nav Tabs ── */
-.header-nav{display:none}
-@media(min-width:960px){
-  .header-nav{display:flex;gap:2px;margin-left:24px}
-  .header-nav-item{padding:6px 16px;border-radius:8px;font-size:11px;font-weight:600;
-    color:var(--text-3);cursor:pointer;transition:all .2s;border:none;background:none;
-    font-family:'Inter',sans-serif;text-transform:uppercase;letter-spacing:1px}
-  .header-nav-item:hover{color:var(--text-2);background:var(--surface-2)}
-  .header-nav-item.active{color:var(--text);background:var(--surface);border:1px solid var(--border)}
-}
-
-/* ── Section Headers ── */
-.section-header{display:flex;align-items:center;gap:8px;padding:20px 16px 8px}
-.section-header h2{font-size:11px;font-weight:600;color:var(--text-3);
-  text-transform:uppercase;letter-spacing:2px;margin:0}
-.section-header .section-line{flex:1;height:1px;background:var(--border)}
-@media(min-width:960px){
-  .section-header{padding:20px 0 8px}
-}
-
-/* ── Desktop Layout Improvements ── */
-@media(min-width:960px){
-  .content{scroll-behavior:smooth}
-  #pageDash,#pageCharts,#pageActions{scroll-margin-top:20px}
-}
-</style>
 </head>
 <body>
 
-<div class="header">
+{# Skip-link для скринридеров/клавиатурной навигации.
+   Виден только при фокусе (.skip-link:focus) — ускоряет переход
+   к основному содержимому мимо шапки и статус-бара. #}
+<a class="skip-link" href="#content">Перейти к содержимому</a>
+
+<header class="header">
   <div class="header-left">
     <div class="logo-mark">
       <div class="logo-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
-          <circle cx="12" cy="12" r="2"/><path d="M12 2a10 10 0 0 1 10 10"/><path d="M12 6a6 6 0 0 1 6 6"/>
-        </svg>
+        <svg viewBox="0 0 24 24"><use href="/static/icons.svg#icon-logo"/></svg>
       </div>
       <h1>Radar</h1>
     </div>
     <span id="connStatus" class="conn conn-err" role="status" aria-live="polite" aria-label="Статус подключения: офлайн"><span class="conn-dot"></span>—</span>
-    <nav class="header-nav" id="headerNav" role="navigation" aria-label="Разделы">
-      <button class="header-nav-item active" data-scroll="pageDash" type="button">Дашборд</button>
-      <button class="header-nav-item" data-scroll="pageCharts" type="button">Графики</button>
-      <button class="header-nav-item" data-scroll="pageEvents" type="button">События</button>
-      <button class="header-nav-item" data-scroll="pageActions" type="button">Действия</button>
+    <nav class="header-nav" id="headerNav" aria-label="Разделы">
+      {% for page_id, _icon, label, _ in nav %}
+      <button class="header-nav-item{% if loop.first %} active{% endif %}"
+              data-scroll="{{ page_id }}" type="button"
+              {% if loop.first %}aria-current="page"{% endif %}>{{ label }}</button>
+      {% endfor %}
     </nav>
   </div>
   <div class="header-right">
     <span class="user-name" aria-label="Пользователь: {{ username }}">{{ username }}</span>
     <button class="theme-toggle" id="themeToggle" aria-label="Переключить тему" type="button" title="Сменить тему">
-      <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-        <circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/>
-        <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
-        <line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/>
-        <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
-      </svg>
-      <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
-      </svg>
+      <svg class="icon-sun"  viewBox="0 0 24 24"><use href="/static/icons.svg#icon-sun"/></svg>
+      <svg class="icon-moon" viewBox="0 0 24 24"><use href="/static/icons.svg#icon-moon"/></svg>
     </button>
-    <a href="#" id="btnLogout" role="button" aria-label="Выйти из системы">Выйти</a>
+    {# Logout в виде формы: работает без JS и использует CSRF-проверку
+       на сервере, в отличие от прежней <a href="#"> + click-handler. #}
+    <form method="POST" action="/logout" class="logout-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="logout-btn" id="btnLogout" aria-label="Выйти из системы">Выйти</button>
+    </form>
   </div>
-</div>
+</header>
 
 <!-- Toast Container -->
 <div class="toast-container" id="toastContainer" role="region" aria-live="polite" aria-label="Уведомления"></div>
 
 <!-- Pull to Refresh Indicator -->
 <div class="pull-indicator" id="pullIndicator" aria-hidden="true">
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-    <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
-  </svg>
+  <svg viewBox="0 0 24 24"><use href="/static/icons.svg#icon-refresh"/></svg>
 </div>
 
-<main class="content" id="content">
+<main class="content" id="content" tabindex="-1">
 
   <!-- DASHBOARD -->
-  <div class="page active" id="pageDash" role="region" aria-label="Панель мониторинга">
+  <section class="page active" id="pageDash" aria-label="Панель мониторинга">
     <div class="hero">
       <div class="health-ring-wrap">
         <!-- Skeleton -->
         <div class="skeleton-ring skeleton" id="skeletonRing" aria-hidden="true"></div>
         <!-- Real content -->
-        <svg viewBox="0 0 180 180" id="healthSvg" style="display:none" aria-label="Индикатор здоровья оборудования" role="img">
+        <svg viewBox="0 0 180 180" id="healthSvg" class="hidden" aria-label="Индикатор здоровья оборудования" role="img">
           <title>Health Score</title>
           <defs>
             <linearGradient id="rg" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -510,7 +140,7 @@ body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;opa
           <div class="hm-label">
             <span class="tooltip-wrap">
               Прогноз
-              <span class="tooltip-icon" tabindex="0" aria-label="Справка: оставшийся ресурс">?</span>
+              <button type="button" class="tooltip-icon" aria-label="Справка: оставшийся ресурс" aria-expanded="false">?</button>
               <span class="tooltip-text" role="tooltip">Оставшийся ресурс оборудования в часах до возможного отказа</span>
             </span>
           </div>
@@ -520,7 +150,7 @@ body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;opa
           <div class="hm-label">
             <span class="tooltip-wrap">
               Деградация
-              <span class="tooltip-icon" tabindex="0" aria-label="Справка: степень износа">?</span>
+              <button type="button" class="tooltip-icon" aria-label="Справка: степень износа" aria-expanded="false">?</button>
               <span class="tooltip-text" role="tooltip">Текущая степень деградации оборудования в процентах</span>
             </span>
           </div>
@@ -530,7 +160,7 @@ body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;opa
           <div class="hm-label">
             <span class="tooltip-wrap">
               IF Score
-              <span class="tooltip-icon" tabindex="0" aria-label="Справка: индекс неисправности">?</span>
+              <button type="button" class="tooltip-icon" aria-label="Справка: индекс неисправности" aria-expanded="false">?</button>
               <span class="tooltip-text" role="tooltip">Индекс неисправности — комплексный показатель состояния</span>
             </span>
           </div>
@@ -539,122 +169,74 @@ body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;opa
     </div>
     <div class="section-header"><h2>Параметры</h2><div class="section-line"></div></div>
     <div class="params-scroll" role="list" aria-label="Параметры оборудования">
-      <div class="pcard card stagger-item" role="listitem">
-        <div class="pc-icon" style="background:var(--red-dim)" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="var(--red)" stroke-width="2" stroke-linecap="round"><path d="M2 12h4l3-9 6 18 3-9h4"/></svg></div>
+      {% for key, icon, color, label, tip, unit, vid, skid, trid, aria in params %}
+      <div class="pcard pcard--{{ color }} card stagger-item si-{{ loop.index }}" role="listitem">
+        <div class="pc-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><use href="/static/icons.svg#{{ icon }}"/></svg>
+        </div>
         <div class="pc-label">
           <span class="tooltip-wrap">
-            Вибрация
-            <span class="tooltip-icon" tabindex="0" aria-label="Справка: уровень вибрации">?</span>
-            <span class="tooltip-text" role="tooltip">Среднеквадратичное значение вибрации (мм/с). Превышение указывает на механические неисправности подшипников, дисбаланс ротора</span>
+            {{ label }}
+            <button type="button" class="tooltip-icon" aria-label="Справка: {{ aria }}" aria-expanded="false">?</button>
+            <span class="tooltip-text" role="tooltip">{{ tip }}</span>
           </span>
         </div>
         <div>
           <!-- Skeleton -->
-          <div class="skeleton-pcard-val skeleton" id="skVib" aria-hidden="true"></div>
+          <div class="skeleton-pcard-val skeleton" id="{{ skid }}" aria-hidden="true"></div>
           <!-- Real value -->
-          <span class="pc-val" style="color:var(--red)" id="vVib">—</span><span class="pc-unit">мм/с</span>
-          <span class="trend trend-stable" id="trVib" aria-hidden="true"></span>
+          <span class="pc-val" id="{{ vid }}">—</span><span class="pc-unit">{{ unit }}</span>
+          <span class="trend trend-stable" id="{{ trid }}" aria-hidden="true"></span>
         </div>
       </div>
-      <div class="pcard card stagger-item" role="listitem">
-        <div class="pc-icon" style="background:var(--orange-dim)" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="var(--orange)" stroke-width="2" stroke-linecap="round"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0Z"/></svg></div>
-        <div class="pc-label">
-          <span class="tooltip-wrap">
-            Температура
-            <span class="tooltip-icon" tabindex="0" aria-label="Справка: температура корпуса">?</span>
-            <span class="tooltip-text" role="tooltip">Температура корпуса подшипника (°C). Рост температуры может указывать на износ или проблемы со смазкой</span>
-          </span>
-        </div>
-        <div>
-          <div class="skeleton-pcard-val skeleton" id="skTemp" aria-hidden="true"></div>
-          <span class="pc-val" style="color:var(--orange)" id="vTemp">—</span><span class="pc-unit">°C</span>
-          <span class="trend trend-stable" id="trTemp" aria-hidden="true"></span>
-        </div>
-      </div>
-      <div class="pcard card stagger-item" role="listitem">
-        <div class="pc-icon" style="background:rgba(96,165,250,.08)" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="var(--blue)" stroke-width="2" stroke-linecap="round"><polyline points="17 11 12 6 7 11"/><polyline points="17 18 12 13 7 18"/></svg></div>
-        <div class="pc-label">
-          <span class="tooltip-wrap">
-            Давл.нагн.
-            <span class="tooltip-icon" tabindex="0" aria-label="Справка: давление нагнетания">?</span>
-            <span class="tooltip-text" role="tooltip">Давление на выходе насоса (бар). Снижение может указывать на износ рабочих колес или кавитацию</span>
-          </span>
-        </div>
-        <div>
-          <div class="skeleton-pcard-val skeleton" id="skPres" aria-hidden="true"></div>
-          <span class="pc-val" style="color:var(--blue)" id="vPres">—</span><span class="pc-unit">бар</span>
-          <span class="trend trend-stable" id="trPres" aria-hidden="true"></span>
-        </div>
-      </div>
-      <div class="pcard card stagger-item" role="listitem">
-        <div class="pc-icon" style="background:var(--green-dim)" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="2" stroke-linecap="round"><polyline points="7 13 12 18 17 13"/><polyline points="7 6 12 11 17 6"/></svg></div>
-        <div class="pc-label">
-          <span class="tooltip-wrap">
-            Давл.всас.
-            <span class="tooltip-icon" tabindex="0" aria-label="Справка: давление всасывания">?</span>
-            <span class="tooltip-text" role="tooltip">Давление на входе насоса (бар). Низкое значение может вызвать кавитацию и повреждение оборудования</span>
-          </span>
-        </div>
-        <div>
-          <div class="skeleton-pcard-val skeleton" id="skSuct" aria-hidden="true"></div>
-          <span class="pc-val" style="color:var(--green)" id="vSuct">—</span><span class="pc-unit">бар</span>
-          <span class="trend trend-stable" id="trSuct" aria-hidden="true"></span>
-        </div>
-      </div>
-      <div class="pcard card stagger-item" role="listitem">
-        <div class="pc-icon" style="background:rgba(167,139,250,.08)" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="var(--purple)" stroke-width="2" stroke-linecap="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg></div>
-        <div class="pc-label">
-          <span class="tooltip-wrap">
-            Ток
-            <span class="tooltip-icon" tabindex="0" aria-label="Справка: потребляемый ток">?</span>
-            <span class="tooltip-text" role="tooltip">Потребляемый электродвигателем ток (А). Отклонения от нормы указывают на изменение нагрузки или проблемы с двигателем</span>
-          </span>
-        </div>
-        <div>
-          <div class="skeleton-pcard-val skeleton" id="skCurr" aria-hidden="true"></div>
-          <span class="pc-val" style="color:var(--purple)" id="vCurr">—</span><span class="pc-unit">А</span>
-          <span class="trend trend-stable" id="trCurr" aria-hidden="true"></span>
-        </div>
-      </div>
+      {% endfor %}
     </div>
-  </div>
+  </section>
 
   <!-- CHARTS -->
-  <div class="page" id="pageCharts" role="region" aria-label="Графики">
+  <section class="page" id="pageCharts" aria-label="Графики">
     <div class="section-header"><h2>Графики</h2><div class="section-line"></div></div>
     <div class="chart-tabs" id="chartTabs" role="tablist" aria-label="Выбор графика">
-      <div class="chart-tab active" data-chart="vibration" role="tab" aria-selected="true" tabindex="0" aria-controls="box_vibration">Вибрация</div>
-      <div class="chart-tab" data-chart="temperature" role="tab" aria-selected="false" tabindex="-1" aria-controls="box_temperature">Температура</div>
-      <div class="chart-tab" data-chart="pressure" role="tab" aria-selected="false" tabindex="-1" aria-controls="box_pressure">Давл.нагн.</div>
-      <div class="chart-tab" data-chart="suction_pressure" role="tab" aria-selected="false" tabindex="-1" aria-controls="box_suction_pressure">Давл.всас.</div>
-      <div class="chart-tab" data-chart="current" role="tab" aria-selected="false" tabindex="-1" aria-controls="box_current">Ток</div>
-      <div class="chart-tab" data-chart="health" role="tab" aria-selected="false" tabindex="-1" aria-controls="box_health">Здоровье</div>
+      {% for key, title, _ in charts %}
+      <button class="chart-tab{% if loop.first %} active{% endif %}"
+              type="button"
+              id="tab_{{ key }}"
+              data-chart="{{ key }}"
+              role="tab"
+              aria-selected="{% if loop.first %}true{% else %}false{% endif %}"
+              tabindex="{% if loop.first %}0{% else %}-1{% endif %}"
+              aria-controls="box_{{ key }}">{{ title }}</button>
+      {% endfor %}
     </div>
     <div class="chart-area" id="chartArea">
       <!-- Skeleton for charts -->
       <div class="skeleton-chart skeleton" id="skChart" aria-hidden="true"></div>
-      <div class="chart-box card" id="box_vibration" role="img" aria-label="График вибрации" style="display:none"><canvas id="c_vibration"></canvas></div>
-      <div class="chart-box card" id="box_temperature" role="img" aria-label="График температуры" style="display:none"><canvas id="c_temperature"></canvas></div>
-      <div class="chart-box card" id="box_pressure" role="img" aria-label="График давления нагнетания" style="display:none"><canvas id="c_pressure"></canvas></div>
-      <div class="chart-box card" id="box_suction_pressure" role="img" aria-label="График давления всасывания" style="display:none"><canvas id="c_suction_pressure"></canvas></div>
-      <div class="chart-box card" id="box_current" role="img" aria-label="График тока" style="display:none"><canvas id="c_current"></canvas></div>
-      <div class="chart-box card" id="box_health" role="img" aria-label="График здоровья оборудования" style="display:none"><canvas id="c_health"></canvas></div>
+      {% for key, _, aria in charts %}
+      <div class="chart-box card hidden"
+           id="box_{{ key }}"
+           role="tabpanel"
+           aria-labelledby="tab_{{ key }}"
+           aria-label="{{ aria }}"
+           tabindex="0">
+        <canvas id="c_{{ key }}"></canvas>
+      </div>
+      {% endfor %}
     </div>
-  </div>
+  </section>
 
   <!-- EVENTS -->
-  <div class="page" id="pageEvents" role="region" aria-label="События">
+  <section class="page" id="pageEvents" aria-label="События">
     <div class="section-header"><h2>События</h2><div class="section-line"></div></div>
     <div class="events-header">
       <div class="event-filters" role="group" aria-label="Фильтр событий">
-        <button class="filter-btn active" data-filter="all" tabindex="0">Все<span class="fcount" id="countAll">0</span></button>
-        <button class="filter-btn filter-warning" data-filter="Предупреждение" tabindex="-1">⚠ Предупр.<span class="fcount" id="countWarning">0</span></button>
-        <button class="filter-btn filter-critical" data-filter="Критично" tabindex="-1">⚡ Крит.<span class="fcount" id="countCritical">0</span></button>
-        <button class="filter-btn filter-failure" data-filter="Авария" tabindex="-1">✕ Авария<span class="fcount" id="countFailure">0</span></button>
+        <button type="button" class="filter-btn active" data-filter="all" aria-pressed="true">Все<span class="fcount" id="countAll">0</span></button>
+        <button type="button" class="filter-btn filter-warning"  data-filter="Предупреждение" aria-pressed="false">⚠ Предупр.<span class="fcount" id="countWarning">0</span></button>
+        <button type="button" class="filter-btn filter-critical" data-filter="Критично"       aria-pressed="false">⚡ Крит.<span class="fcount" id="countCritical">0</span></button>
+        <button type="button" class="filter-btn filter-failure"  data-filter="Авария"         aria-pressed="false">✕ Авария<span class="fcount" id="countFailure">0</span></button>
       </div>
       <div class="events-search">
         <div class="events-search-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <svg viewBox="0 0 24 24"><use href="/static/icons.svg#icon-search"/></svg>
         </div>
         <input type="search" id="eventsSearch" placeholder="Поиск по событиям..." aria-label="Поиск по событиям" autocomplete="off">
       </div>
@@ -666,70 +248,67 @@ body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;opa
       <div class="skeleton-event skeleton" aria-hidden="true"></div>
       <div class="skeleton-event skeleton" aria-hidden="true"></div>
     </div>
-    <div id="eventsPagination" style="padding:0 16px"></div>
-  </div>
+    <div id="eventsPagination" class="events-pagination"></div>
+  </section>
 
   <!-- ACTIONS -->
-  <div class="page" id="pageActions" role="region" aria-label="Действия">
+  <section class="page" id="pageActions" aria-label="Действия">
     <div class="section-header"><h2>Действия</h2><div class="section-line"></div></div>
     <div class="install-banner card" id="installBanner">
-      <div style="margin-bottom:10px" aria-hidden="true">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" stroke-width="1.5" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      <div class="install-banner-icon" aria-hidden="true">
+        <svg width="28" height="28" viewBox="0 0 24 24"><use href="/static/icons.svg#icon-download"/></svg>
       </div>
-      <div style="font-size:14px;font-weight:600">Установить RADAR</div>
-      <div style="font-size:12px;color:var(--text-3);margin-top:4px">Добавить на главный экран</div>
+      <div class="install-banner-title">Установить RADAR</div>
+      <div class="install-banner-sub">Добавить на главный экран</div>
       <button class="install-btn" id="installBtn" type="button">Установить</button>
     </div>
     <div class="actions-grid">
-      <div class="action-btn card" id="btnNotify" role="button" tabindex="0" aria-label="Включить push-уведомления">
-        <div class="ab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></div>
+      <button type="button" class="action-btn card" id="btnNotify" aria-label="Включить push-уведомления">
+        <div class="ab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="/static/icons.svg#icon-bell"/></svg></div>
         <div class="ab-text">Push-уведомления</div>
-      </div>
+      </button>
       {% if can_report %}
       <a href="/report" class="action-btn card" aria-label="Скачать PDF-отчёт">
-        <div class="ab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></div>
+        <div class="ab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="/static/icons.svg#icon-file"/></svg></div>
         <div class="ab-text">PDF-отчёт</div>
       </a>
       {% endif %}
       {% if can_test %}
-      <div class="action-btn card" id="btnTestAlert" role="button" tabindex="0" aria-label="Отправить тестовое оповещение">
-        <div class="ab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2"/><path d="M8.5 2h7"/></svg></div>
+      <button type="button" class="action-btn card" id="btnTestAlert" aria-label="Отправить тестовое оповещение">
+        <div class="ab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="/static/icons.svg#icon-flask"/></svg></div>
         <div class="ab-text">Тест оповещения</div>
-      </div>
+      </button>
       {% endif %}
       {% if can_audit %}
-      <div class="action-btn card" id="btnAudit" role="button" tabindex="0" aria-label="Показать журнал входов">
-        <div class="ab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></div>
+      <button type="button" class="action-btn card" id="btnAudit" aria-label="Показать журнал входов">
+        <div class="ab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="/static/icons.svg#icon-pen"/></svg></div>
         <div class="ab-text">Журнал входов</div>
-      </div>
+      </button>
       {% endif %}
-      <div class="action-btn card" id="btnRefresh" role="button" tabindex="0" aria-label="Обновить данные">
-        <div class="ab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></div>
+      <button type="button" class="action-btn card" id="btnRefresh" aria-label="Обновить данные">
+        <div class="ab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="/static/icons.svg#icon-refresh"/></svg></div>
         <div class="ab-text">Обновить</div>
-      </div>
+      </button>
     </div>
-  </div>
+  </section>
 
 </main>
 
-<div class="bottom-nav" role="navigation" aria-label="Основная навигация">
-  <div class="nav-item active" data-page="pageDash" role="menuitem" aria-selected="true" tabindex="0" aria-label="Панель мониторинга">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-    Дашборд
-  </div>
-  <div class="nav-item" data-page="pageCharts" role="menuitem" aria-selected="false" tabindex="-1" aria-label="Графики">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-    Графики
-  </div>
-  <div class="nav-item" data-page="pageEvents" role="menuitem" aria-selected="false" tabindex="-1" aria-label="События">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path d="M12 20h9"/><path d="M12 16h9"/><path d="M12 12h9"/><circle cx="5" cy="12" r="1"/><circle cx="5" cy="16" r="1"/><circle cx="5" cy="20" r="1"/></svg>
-    События
-  </div>
-  <div class="nav-item" data-page="pageActions" role="menuitem" aria-selected="false" tabindex="-1" aria-label="Дополнительные действия">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-    Ещё
-  </div>
-</div>
+{# Нижняя навигация: кнопки (а не div role=menuitem) внутри <nav>,
+   активный пункт помечается aria-current="page". Старая схема с
+   role=menuitem требовала бы role=menu у родителя и семантически
+   применяется к выпадающим меню, а не к переключению секций. #}
+<nav class="bottom-nav" aria-label="Основная навигация">
+  {% for page_id, icon, label, aria in nav %}
+  <button type="button" class="nav-item{% if loop.first %} active{% endif %}"
+          data-page="{{ page_id }}"
+          aria-label="{{ aria }}"
+          {% if loop.first %}aria-current="page"{% endif %}>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons.svg#{{ icon }}"/></svg>
+    {{ label }}
+  </button>
+  {% endfor %}
+</nav>
 
 <script src="/static/app.js"></script>
 </body>

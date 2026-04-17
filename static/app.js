@@ -74,9 +74,9 @@
   function hideSkeletons() {
     if (firstDataReceived) return;
     firstDataReceived = true;
-    document.querySelectorAll('.skeleton').forEach(function (el) { el.style.display = 'none'; });
+    document.querySelectorAll('.skeleton').forEach(function (el) { el.classList.add('hidden'); });
     var svg = $('healthSvg');
-    if (svg) svg.style.display = '';
+    if (svg) svg.classList.remove('hidden');
   }
 
   // ── Toast вместо alert() ───────────────────────────────────────────────────
@@ -177,7 +177,7 @@
   function applyDesktopMode(isDesktop) {
     if (isDesktop) {
       document.querySelectorAll('.page').forEach(p => p.classList.add('active'));
-      document.querySelectorAll('.chart-box').forEach(b => { b.style.display = 'block'; });
+      document.querySelectorAll('.chart-box').forEach(b => { b.classList.remove('hidden'); });
     } else {
       // На мобильном остаётся активной только одна страница
       document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
@@ -190,20 +190,77 @@
   // ── CHART TABS ─────────────────────────────────────────────────────────────
 
   function bindChartTabs() {
-    document.querySelectorAll('.chart-tab').forEach(tab => {
+    const tabs = document.querySelectorAll('.chart-tab');
+    tabs.forEach((tab, idx) => {
       tab.addEventListener('click', () => {
         if (desktopMql.matches) return;
-        document.querySelectorAll('.chart-tab').forEach(t => {
+        tabs.forEach(t => {
           t.classList.remove('active');
           t.setAttribute('aria-selected', 'false');
+          t.setAttribute('tabindex', '-1');
         });
         tab.classList.add('active');
         tab.setAttribute('aria-selected', 'true');
-        document.querySelectorAll('.chart-box').forEach(b => { b.style.display = 'none'; });
+        tab.setAttribute('tabindex', '0');
+        document.querySelectorAll('.chart-box').forEach(b => { b.classList.add('hidden'); });
         const target = $('box_' + tab.dataset.chart);
-        if (target) target.style.display = 'block';
+        if (target) target.classList.remove('hidden');
         const chart = charts[tab.dataset.chart];
         if (chart) chart.resize();
+      });
+      // Roving-tabindex: стрелки ←/→ переключают таб согласно WAI-ARIA Tabs pattern.
+      tab.addEventListener('keydown', e => {
+        if (desktopMql.matches) return;
+        let nextIdx = null;
+        if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+        else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+        else if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = tabs.length - 1;
+        if (nextIdx !== null) {
+          e.preventDefault();
+          tabs[nextIdx].click();
+          tabs[nextIdx].focus();
+        }
+      });
+    });
+  }
+
+  // ── TOOLTIPS (touch-accessible) ────────────────────────────────────────────
+  // Hover недостаточен на тач-устройствах и для клавиатурной навигации.
+  // Клик по .tooltip-icon переключает класс .tip-open, Escape закрывает
+  // открытую подсказку, клик вне — тоже закрывает.
+  function bindTooltips() {
+    document.querySelectorAll('.tooltip-icon').forEach(icon => {
+      icon.addEventListener('click', e => {
+        e.stopPropagation();
+        const wrap = icon.closest('.tooltip-wrap');
+        if (!wrap) return;
+        const open = wrap.classList.toggle('tip-open');
+        icon.setAttribute('aria-expanded', open ? 'true' : 'false');
+        // Закрываем остальные подсказки, чтобы не накладывались.
+        document.querySelectorAll('.tooltip-wrap.tip-open').forEach(w => {
+          if (w !== wrap) {
+            w.classList.remove('tip-open');
+            const btn = w.querySelector('.tooltip-icon');
+            if (btn) btn.setAttribute('aria-expanded', 'false');
+          }
+        });
+      });
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape') return;
+      document.querySelectorAll('.tooltip-wrap.tip-open').forEach(w => {
+        w.classList.remove('tip-open');
+        const btn = w.querySelector('.tooltip-icon');
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+      });
+    });
+    document.addEventListener('click', e => {
+      if (e.target.closest('.tooltip-wrap')) return;
+      document.querySelectorAll('.tooltip-wrap.tip-open').forEach(w => {
+        w.classList.remove('tip-open');
+        const btn = w.querySelector('.tooltip-icon');
+        if (btn) btn.setAttribute('aria-expanded', 'false');
       });
     });
   }
@@ -598,30 +655,21 @@
     const reload = $('btnReload');
     if (reload) reload.addEventListener('click', () => location.reload());
 
-    const logout = $('btnLogout');
-    if (logout) {
-      logout.addEventListener('click', e => {
-        e.preventDefault();
-        const form = document.createElement('form');
-        form.method = 'POST';
-        form.action = '/logout';
-        const csrf = document.createElement('input');
-        csrf.type = 'hidden';
-        csrf.name = 'csrf_token';
-        csrf.value = getCSRF();
-        form.appendChild(csrf);
-        document.body.appendChild(form);
-        form.submit();
-      });
-    }
+    // btnLogout теперь <button type="submit"> внутри реальной <form method="POST">
+    // с CSRF-токеном из контекста шаблона — отдельный JS-обработчик не нужен
+    // и даже вреден (прежний e.preventDefault() блокировал бы форму).
 
     // ── EVENT FILTERS ──────────────────────────────────────────────────────
 
     document.querySelectorAll('.filter-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         currentEventFilter = btn.dataset.filter;
-        document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.filter-btn').forEach(b => {
+          b.classList.remove('active');
+          b.setAttribute('aria-pressed', 'false');
+        });
         btn.classList.add('active');
+        btn.setAttribute('aria-pressed', 'true');
         renderEvents(cachedEvents);
       });
     });
@@ -762,6 +810,7 @@
     bindNav();
     bindHeaderNav();
     bindChartTabs();
+    bindTooltips();
     initCharts();
     bindActions();
     bindPWA();

@@ -12,12 +12,14 @@
 // Версия бампается при изменении статических ассетов или стратегии кеша,
 // чтобы старые клиенты подхватили новые app.js / app.css. SW активирует
 // новую версию через skipWaiting + clients.claim ниже.
-const CACHE_NAME = 'radar-v4';
+const CACHE_NAME = 'radar-v7';
 
 // Страницы с формами (/, /login) НЕ кэшируются — они содержат CSRF-токены,
 // которые протухнут в кэше. Для них используется Network First ниже.
 const PRECACHE = [
     '/static/app.css',
+    '/static/dashboard.css',
+    '/static/icons.svg',
     '/static/app.js',
     '/static/fonts/fonts.css',
     '/static/manifest.json',
