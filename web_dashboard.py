@@ -357,14 +357,16 @@ def add_security_headers(response):
     # дефолтный XSS-аудитор в legacy-браузерах. От XSS защищает CSP выше.
     response.headers["X-XSS-Protection"] = "0"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    # CSP без unsafe-inline для script-src — весь JS вынесен в /static/app.js.
-    # style-src: 'unsafe-inline' оставлен только для inline `style="..."` атрибутов
-    # на SVG/иконках. Chart.js самохостится из /static/vendor/ — внешних CDN нет,
-    # что убирает supply-chain поверхность и позволяет PWA работать офлайн.
+    # CSP без unsafe-inline ни для script-src, ни для style-src.
+    # Все стили — в /static/*.css, весь JS — в /static/*.js. Inline `style=""`
+    # атрибутов и `<style>` блоков в шаблонах больше нет (см. login.html,
+    # index.html, 403.html). Chart.js самохостится из /static/vendor/ — внешних
+    # CDN нет, что убирает supply-chain поверхность и позволяет PWA работать
+    # офлайн. Результат — XSS-вектор через <style>/inline-on* полностью закрыт.
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
         "script-src 'self'; "
-        "style-src 'self' 'unsafe-inline'; "
+        "style-src 'self'; "
         "connect-src 'self'; "
         "img-src 'self' data:; "
         "font-src 'self'; "

@@ -502,8 +502,8 @@ proxy IP читается из `X-Forwarded-For` через ProxyFix (без н�
 
 ```
 default-src 'self'
-script-src 'self'                                    ← без unsafe-inline, без CDN
-style-src 'self' 'unsafe-inline'
+script-src 'self'         ← без unsafe-inline, без CDN
+style-src 'self'          ← без unsafe-inline: все <style> и style="..." вынесены
 connect-src 'self'
 img-src 'self' data:
 font-src 'self'
@@ -512,8 +512,12 @@ base-uri 'self'
 form-action 'self'
 ```
 
-Chart.js самохостится из `/static/vendor/` — CSP без внешних origin'ов,
-supply-chain поверхность минимальна, PWA работает полностью офлайн.
+XSS-вектор через инъекцию `<style>` или inline-`onclick=...` закрыт
+полностью: браузер откажется исполнять что угодно, не пришедшее из
+`/static/*`. Chart.js самохостится из `/static/vendor/` — внешних
+origin'ов в политике нет, supply-chain поверхность минимальна, PWA
+работает полностью офлайн. JS-доступ к `element.style.*` (CSSOM API)
+не попадает под `style-src` и остаётся рабочим.
 
 **XSS:** все вставки в DOM через `escapeHtml()`. Поля аудита и событий,
 которые могут содержать username с спец-символами, экранируются и в

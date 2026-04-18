@@ -195,6 +195,16 @@ body::before {
 .conn-dot { width:6px; height:6px; border-radius:50%; background:currentColor; }
 .conn-ok .conn-dot { animation:pulse 2s ease infinite; }
 @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:.3; } }
+/* Freshness: показывает «X сек назад» после первой точки данных.
+   Краснеет, если SSE молчит дольше порога (см. SSE_STALE_MS в app.js) —
+   полезно, когда поток молча оборвался, а conn-status ещё не успел
+   среагировать. */
+.freshness {
+  font-size:10px; font-family:var(--mono); color:var(--text-3);
+  padding:2px 6px; border-radius:6px; white-space:nowrap;
+  transition:color .2s,background-color .2s;
+}
+.freshness.is-stale { color:var(--red); background:var(--red-dim); }
 .header-right { display:flex; align-items:center; gap:16px; font-size:12px; }
 .header-right a { color:var(--text-3); text-decoration:none; font-weight:500; transition:color .2s; }
 .header-right a:hover { color:var(--red); }
@@ -316,6 +326,16 @@ body::before {
 /* ── Events ── */
 .events-list { padding:0 16px; }
 .events-pagination { padding:0 16px; }
+/* Empty/loading/error-стейты списка событий: отрисовываются через
+   innerHTML в app.js → setEventsState(). Скелетоны из шаблона остаются
+   видимыми только до первой замены. */
+.events-empty, .events-loading, .events-error {
+  padding:24px 16px; text-align:center; color:var(--text-3);
+  font-size:12px; line-height:1.5;
+}
+.events-empty   { color:var(--text-3); }
+.events-loading { color:var(--text-3); }
+.events-error   { color:var(--red); }
 .section-title {
   font-size:11px; font-weight:600; color:var(--text-3);
   text-transform:uppercase; letter-spacing:2px; margin-bottom:12px;
@@ -346,6 +366,17 @@ body::before {
 button.action-btn { -webkit-appearance:none; appearance:none; }
 .action-btn:hover { border-color:var(--border-h); transform:translateY(-1px); box-shadow:0 4px 12px rgba(0,0,0,.2); }
 .action-btn:active { transform:scale(.98); }
+.action-btn[disabled],
+.action-btn[aria-busy="true"] {
+  opacity:.55; cursor:not-allowed; pointer-events:none;
+  transform:none; box-shadow:none;
+}
+.action-btn[aria-busy="true"] .ab-icon svg { animation:action-spin .9s linear infinite; }
+@keyframes action-spin { to { transform:rotate(360deg); } }
+/* Кнопка «Обновить» дублирует pull-to-refresh на мобильном, поэтому
+   показывается только на десктопе — там жеста нет. */
+.action-btn-desktop { display:none; }
+@media (min-width:960px) { .action-btn-desktop { display:block; } }
 .action-btn .ab-icon {
   width:40px; height:40px; border-radius:10px;
   background:rgba(63,63,70,.3);
@@ -360,6 +391,9 @@ button.action-btn { -webkit-appearance:none; appearance:none; }
   display:none; text-align:center;
 }
 .install-banner.show { display:block; }
+/* Баннер-установка теперь в верхней части #pageDash, чтобы пользователь
+   видел его сразу после входа, а не запрятанным во вкладке «Действия». */
+#pageDash > .install-banner { margin-top:12px; }
 .install-banner-icon { margin-bottom:10px; }
 .install-banner-icon svg { color:var(--text-2); }
 .install-banner-title { font-size:14px; font-weight:600; }
@@ -582,6 +616,11 @@ button.action-btn { -webkit-appearance:none; appearance:none; }
   display:inline-block; margin-left:4px; padding:1px 5px; border-radius:4px;
   font-size:9px; background:rgba(255,255,255,.08); min-width:16px; text-align:center;
 }
+.filter-btn { display:inline-flex; align-items:center; gap:4px; }
+.filter-btn .fb-icon { width:12px; height:12px; color:currentColor; flex-shrink:0; }
+.filter-btn.filter-warning  .fb-icon { color:var(--yellow); }
+.filter-btn.filter-critical .fb-icon { color:var(--orange); }
+.filter-btn.filter-failure  .fb-icon { color:var(--red); }
 .events-search { position:relative; }
 .events-search input {
   width:100%; padding:8px 12px 8px 32px; border-radius:8px;

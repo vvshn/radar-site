@@ -51,11 +51,19 @@
     try { localStorage.setItem('radar_theme', theme); } catch (e) {}
     var meta = $('themeColorMeta');
     if (meta) meta.content = theme === 'light' ? '#f5f5f7' : '#09090b';
+    // aria-pressed="true" → тёмная тема активна (кнопка «нажата»).
+    // Без этого SR не сообщал, в каком состоянии тумблер.
+    var btn = $('themeToggle');
+    if (btn) btn.setAttribute('aria-pressed', theme === 'dark' ? 'true' : 'false');
   }
 
   function bindThemeToggle() {
     var btn = $('themeToggle');
     if (btn) {
+      // Инициализируем aria-pressed по фактической теме из <html data-theme>,
+      // которую выставил theme-init.js в <head>.
+      var cur0 = document.documentElement.getAttribute('data-theme');
+      btn.setAttribute('aria-pressed', cur0 === 'dark' ? 'true' : 'false');
       btn.addEventListener('click', function () {
         var cur = document.documentElement.getAttribute('data-theme');
         setTheme(cur === 'light' ? 'dark' : 'light');
@@ -83,6 +91,12 @@
     document.querySelectorAll('.skeleton').forEach(function (el) { el.classList.add('hidden'); });
     var svg = $('healthSvg');
     if (svg) svg.classList.remove('hidden');
+    // .hv-num изначально .hidden — иначе «—» виден параллельно со skeleton-ring
+    // и получается двойной пустой индикатор.
+    var hv = $('healthVal');
+    if (hv) hv.classList.remove('hidden');
+    var fresh = $('freshness');
+    if (fresh) { fresh.classList.remove('hidden'); fresh.removeAttribute('hidden'); }
   }
 
   function markSkeletonsStale() {
@@ -395,6 +409,36 @@
   let sse = null;
   let sseRetry = 0;
 
+  // Freshness watchdog: SSE может молча оборваться (heartbeat на сервере есть,
+  // но прокси-таймауты / wifi-разрыв иногда обходят его). Пользователю важно
+  // видеть, что цифры «замерли» — «> 30 сек» красным подсвечивает проблему
+  // задолго до того, как connStatus сам переключится в «Offline».
+  const SSE_STALE_MS = 30000;
+  let lastDataAt = 0;
+  let freshnessTimerId = null;
+
+  function formatFreshness(ageMs) {
+    const sec = Math.max(0, Math.round(ageMs / 1000));
+    if (sec < 60) return sec + ' сек назад';
+    const min = Math.floor(sec / 60);
+    if (min < 60) return min + ' мин назад';
+    const hr = Math.floor(min / 60);
+    return hr + ' ч назад';
+  }
+
+  function tickFreshness() {
+    const el = $('freshness');
+    if (!el || !lastDataAt) return;
+    const age = Date.now() - lastDataAt;
+    el.textContent = formatFreshness(age);
+    el.classList.toggle('is-stale', age > SSE_STALE_MS);
+  }
+
+  function startFreshnessTimer() {
+    if (freshnessTimerId) return;
+    freshnessTimerId = setInterval(tickFreshness, 1000);
+  }
+
   function setConn(state) {
     const st = $('connStatus');
     if (!st) return;
@@ -427,6 +471,9 @@
       try {
         const d = JSON.parse(e.data);
         if (d.type === 'connected') return;
+        lastDataAt = Date.now();
+        tickFreshness();
+        startFreshnessTimer();
         updateUI(d);
       } catch (err) {
         console.warn('SSE parse:', err);
@@ -579,7 +626,12 @@
     }
     
     if (!filtered.length) {
-      setEventsState('<div class="events-empty">Событий не найдено</div>');
+      // Различаем «нет событий вообще» и «фильтр/поиск ничего не нашли».
+      // Первое полезно подсказать пользователю, чтобы он не ждал бесконечно.
+      var hasFilter = currentEventFilter !== 'all' || currentEventSearch;
+      var msg = hasFilter ? 'Ничего не найдено — сбросьте фильтр или поиск'
+                          : 'Нет событий';
+      setEventsState('<div class="events-empty">' + escapeHtml(msg) + '</div>');
       return;
     }
     
@@ -654,6 +706,11 @@
     const test = $('btnTestAlert');
     if (test) {
       test.addEventListener('click', () => {
+        // disabled + aria-busy: блокирует повторные клики до ответа сервера,
+        // иначе пользователь прокликивает кнопку 10× подряд и упирается
+        // в rate-limit без визуального фидбека.
+        if (test.disabled) return;
+        test.disabled = true;
         test.setAttribute('aria-busy', 'true');
         fetch('/test_alert', {
           method: 'POST',
@@ -665,7 +722,10 @@
             fetchEvents();
           })
           .catch(() => toast('Ошибка отправки тестового оповещения', 'err'))
-          .finally(() => test.removeAttribute('aria-busy'));
+          .finally(() => {
+            test.removeAttribute('aria-busy');
+            test.disabled = false;
+          });
       });
     }
 
@@ -776,6 +836,8 @@
         toast('Service Worker недоступен', 'err');
         return;
       }
+      if (btnNotify.disabled) return;
+      btnNotify.disabled = true;
       btnNotify.setAttribute('aria-busy', 'true');
       try {
         const perm = await Notification.requestPermission();
@@ -811,6 +873,7 @@
         toast('Не удалось включить push: ' + err.message, 'err');
       } finally {
         btnNotify.removeAttribute('aria-busy');
+        btnNotify.disabled = false;
       }
     });
   }

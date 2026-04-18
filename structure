@@ -1,14 +1,103 @@
 RADAR/
-├── config.py               [ИЗМЕНЁН — DATABASE_URL]
-├── requirements.txt        [ИЗМЕНЁН — psycopg2-binary]
-├── database.py             [НОВЫЙ — абстракция БД: PostgreSQL/SQLite]
-├── push_manager.py         [ИЗМЕНЁН — использует database.py]
-├── web_dashboard.py        [ИЗМЕНЁН — database.py + обновлённые CSP]
-├── docker-compose.yml      [ИЗМЕНЁН — PostgreSQL сервис]
-├── Dockerfile              [ИЗМЕНЁН]
+├── main.py                          [точка входа: запуск симулятора + dashboard]
+├── web_dashboard.py                 [Flask: UI, API, SSE, CSP без unsafe-inline]
+├── wsgi.py                          [prod-сервер (gunicorn)]
+├── gunicorn.conf.py
+├── config.py                        [DATABASE_URL, секреты, пороги]
+├── database.py                      [абстракция БД: PostgreSQL/SQLite]
+├── auth.py                          [bcrypt + сессии + CSRF]
+├── init_users.py                    [seed-пользователи, миграция users.json]
+├── monitoring_system.py             [пороги → статус + события]
+├── anomaly_detector.py              [IsolationForest + деградация + прогноз]
+├── data_simulator.py                [генератор телеметрии]
+├── push_manager.py                  [Web Push (VAPID) через database.py]
+├── telegram_bot.py                  [алерты в Telegram]
+├── generate_cert.py                 [self-signed TLS для dev]
+├── requirements.txt
+├── Dockerfile
+├── docker-compose.yml               [PostgreSQL + radar]
+├── .env.example
+├── .dockerignore
+├── .gitignore
+├── LICENSE
+├── README.md
+├── structure                        [этот файл]
+│
 ├── templates/
-│   ├── login.html          [ПОЛНЫЙ РЕДИЗАЙН]
-│   ├── index.html          [ПОЛНЫЙ РЕДИЗАЙН]
-│   └── 403.html            [РЕДИЗАЙН]
-└── static/
-└── offline.html        [РЕДИЗАЙН]
+│   ├── index.html                   [дашборд: Jinja для параметров/навигации,
+│   │                                 без <style>, без <script>, без style="…" —
+│   │                                 всё вынесено в /static/*.css, /static/app.js]
+│   ├── login.html                   [вход / смена пароля, вынесены login.css + login.js]
+│   └── 403.html                     [страница «доступ запрещён», стили в 403.css]
+│
+├── static/
+│   ├── app.css                      [общие стили]
+│   ├── app.js                       [UI-код дашборда: SSE, графики, темизация]
+│   ├── dashboard.css                [стили дашборда (вынесены из index.html)]
+│   ├── login.css                    [стили страницы входа (вынесены из login.html)]
+│   ├── login.js                     [pwd-toggle + тема на login-странице]
+│   ├── 403.css                      [стили страницы 403 (вынесены из 403.html)]
+│   ├── theme-init.js                [синхронный bootstrap темы в <head> — без FOUC]
+│   ├── icons.svg                    [SVG-sprite, подключается через <use>]
+│   ├── sw.js                        [Service Worker: precache + push + offline fallback]
+│   ├── manifest.json                [PWA-манифест]
+│   ├── offline.html                 [офлайн-fallback для SW]
+│   ├── fonts/
+│   │   ├── fonts.css                [@font-face Inter + JetBrains Mono]
+│   │   ├── Inter-latin.woff2
+│   │   ├── Inter-cyrillic.woff2
+│   │   ├── JetBrainsMono-latin.woff2
+│   │   └── JetBrainsMono-cyrillic.woff2
+│   └── vendor/
+│       └── chart.umd.min.js         [Chart.js v4 — самохостится, SRI в template,
+│                                     CSP закрыта от внешних origin, PWA офлайн]
+│
+├── tests/
+│   ├── conftest.py
+│   ├── test_basic.py
+│   └── test_web.py                  [покрывает CSP, CSRF, rate-limit, auth]
+│
+├── monitoring.db                    [локальный SQLite для dev]
+├── users.json                       [legacy seed (мигрирован в БД)]
+├── cert.pem / key.pem               [self-signed TLS для dev]
+├── .secret_key                      [flask.secret_key, chmod 600]
+└── .vapid_keys.json                 [VAPID-ключи Web Push, chmod 600]
+
+
+══════════════════════════════════════════════════════════════════════
+Ключевые архитектурные решения последней ревизии
+══════════════════════════════════════════════════════════════════════
+
+CSP (web_dashboard.py → add_security_headers):
+  default-src 'self'; script-src 'self'; style-src 'self';
+  connect-src 'self'; img-src 'self' data:; font-src 'self';
+  frame-ancestors 'none'; base-uri 'self'; form-action 'self';
+  report-uri /api/csp-report; report-to csp-endpoint
+  — без 'unsafe-inline' ни для скриптов, ни для стилей.
+  — без внешних origin: Chart.js перенесён в /static/vendor/.
+
+Чистота шаблонов:
+  • 0 × <style>            — всё в /static/*.css
+  • 0 × <script> inline     — всё в /static/*.js
+  • 0 × style="…" attr      — заменены классами (.theme-toggle-wrap,
+                              .pwd-toggle.is-shown и пр.)
+  • 0 × on<event>="…"       — обработчики через addEventListener в JS
+
+Производительность CSS (static/dashboard.css):
+  • transition: all     → перечисление свойств (layout/paint cost ↓)
+  • backdrop-filter     → @supports-gate + blur(12px) на мобильном,
+                          blur(20px) только на desktop
+  • body::before (шум)  → скрыт на pointer:coarse + max-width:640px
+  • skeleton shimmer    → .skeleton-stale через 10с без SSE-данных
+                          (останавливает анимацию, toast «Нет данных»)
+
+PWA / офлайн:
+  • sw.js v8, PRECACHE включает все /static/* ассеты + chart.umd.min.js
+  • Navigation → Network First + /static/offline.html
+  • Статика   → Cache First
+  • API / SSE → Network Only (свежие данные)
+
+SEO / UX:
+  • <link rel="icon"> 32/192 → /pwa/icon/<size>
+  • <meta name="description"> (для шаринга ссылок)
+  • document.title = 'RADAR — {N}%' обновляется в updateUI()

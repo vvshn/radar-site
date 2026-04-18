@@ -5,75 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <meta name="theme-color" content="#09090b">
 <link href="/static/fonts/fonts.css" rel="stylesheet">
+<link href="/static/403.css" rel="stylesheet">
 <title>403 — Доступ запрещён</title>
-<style>
-:root {
-  --bg: #09090b;
-  --surface: rgba(24, 24, 27, .6);
-  --border: rgba(63, 63, 70, .4);
-  --text: #fafafa;
-  --text-2: #a1a1aa;
-  --red: #f87171;
-}
-* { margin: 0; padding: 0; box-sizing: border-box; }
-body {
-  font-family: 'Inter', system-ui, sans-serif;
-  background: var(--bg);
-  color: var(--text);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 100vh;
-  text-align: center;
-  padding: 24px;
-}
-body::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  opacity: .025;
-}
-.wrap {
-  position: relative;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 40px 32px;
-  max-width: 360px;
-  width: 100%;
-}
-h1 {
-  font-size: 88px;
-  font-weight: 900;
-  line-height: 1;
-  color: var(--red);
-  letter-spacing: -4px;
-  margin-bottom: 8px;
-}
-.label {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 2px;
-  text-transform: uppercase;
-  color: var(--text-2);
-  margin-bottom: 16px;
-}
-p { color: var(--text-2); font-size: 13px; line-height: 1.7; margin-bottom: 24px; }
-a {
-  display: inline-block;
-  padding: 12px 28px;
-  background: var(--text);
-  color: var(--bg);
-  text-decoration: none;
-  border-radius: 10px;
-  font-size: 13px;
-  font-weight: 600;
-  transition: opacity .15s;
-}
-a:hover, a:focus-visible { opacity: .9; outline: none; }
-</style>
 </head>
 <body>
 <div class="wrap">

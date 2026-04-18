@@ -20,7 +20,7 @@
     ('pageDash',    'icon-grid',     'Дашборд',  'Панель мониторинга'),
     ('pageCharts',  'icon-bars',     'Графики',  'Графики'),
     ('pageEvents',  'icon-list',     'События',  'События'),
-    ('pageActions', 'icon-settings', 'Ещё',      'Дополнительные действия'),
+    ('pageActions', 'icon-settings', 'Действия', 'Дополнительные действия'),
 ] %}
 {#
   Графики с проверкой семантики: tabs → tabpanels. aria-controls у таба
@@ -74,6 +74,7 @@
       <h1>Radar</h1>
     </div>
     <span id="connStatus" class="conn conn-err" role="status" aria-live="polite" aria-label="Статус подключения: офлайн"><span class="conn-dot"></span>—</span>
+    <span id="freshness" class="freshness hidden" role="status" aria-live="polite" aria-label="Давность последнего обновления" hidden></span>
     <nav class="header-nav" id="headerNav" aria-label="Разделы">
       {% for page_id, _icon, label, _ in nav %}
       <button class="header-nav-item{% if loop.first %} active{% endif %}"
@@ -84,7 +85,7 @@
   </div>
   <div class="header-right">
     <span class="user-name" aria-label="Пользователь: {{ username }}">{{ username }}</span>
-    <button class="theme-toggle" id="themeToggle" aria-label="Переключить тему" type="button" title="Сменить тему">
+    <button class="theme-toggle" id="themeToggle" aria-label="Переключить тему" aria-pressed="false" type="button" title="Сменить тему">
       <svg class="icon-sun"  viewBox="0 0 24 24"><use href="/static/icons.svg#icon-sun"/></svg>
       <svg class="icon-moon" viewBox="0 0 24 24"><use href="/static/icons.svg#icon-moon"/></svg>
     </button>
@@ -109,6 +110,14 @@
 
   <!-- DASHBOARD -->
   <section class="page active" id="pageDash" aria-label="Панель мониторинга">
+    <div class="install-banner card" id="installBanner">
+      <div class="install-banner-icon" aria-hidden="true">
+        <svg width="28" height="28" viewBox="0 0 24 24"><use href="/static/icons.svg#icon-download"/></svg>
+      </div>
+      <div class="install-banner-title">Установить RADAR</div>
+      <div class="install-banner-sub">Добавить на главный экран</div>
+      <button class="install-btn" id="installBtn" type="button">Установить</button>
+    </div>
     <div class="hero">
       <div class="health-ring-wrap">
         <!-- Skeleton -->
@@ -131,7 +140,7 @@
             transform="rotate(-90 90 90)"/>
         </svg>
         <div class="health-val">
-          <div class="hv-num" id="healthVal" role="status" aria-live="polite" aria-label="Значение здоровья">—</div>
+          <div class="hv-num hidden" id="healthVal" role="status" aria-live="polite" aria-label="Значение здоровья">—</div>
           <div class="hv-label">Health</div>
         </div>
       </div>
@@ -232,9 +241,9 @@
     <div class="events-header">
       <div class="event-filters" role="group" aria-label="Фильтр событий">
         <button type="button" class="filter-btn active" data-filter="all" aria-pressed="true">Все<span class="fcount" id="countAll">0</span></button>
-        <button type="button" class="filter-btn filter-warning"  data-filter="Предупреждение" aria-pressed="false">⚠ Предупр.<span class="fcount" id="countWarning">0</span></button>
-        <button type="button" class="filter-btn filter-critical" data-filter="Критично"       aria-pressed="false">⚡ Крит.<span class="fcount" id="countCritical">0</span></button>
-        <button type="button" class="filter-btn filter-failure"  data-filter="Авария"         aria-pressed="false">✕ Авария<span class="fcount" id="countFailure">0</span></button>
+        <button type="button" class="filter-btn filter-warning"  data-filter="Предупреждение" aria-pressed="false"><svg class="fb-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons.svg#icon-warning"/></svg>Предупр.<span class="fcount" id="countWarning">0</span></button>
+        <button type="button" class="filter-btn filter-critical" data-filter="Критично"       aria-pressed="false"><svg class="fb-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons.svg#icon-bolt"/></svg>Крит.<span class="fcount" id="countCritical">0</span></button>
+        <button type="button" class="filter-btn filter-failure"  data-filter="Авария"         aria-pressed="false"><svg class="fb-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons.svg#icon-x"/></svg>Авария<span class="fcount" id="countFailure">0</span></button>
       </div>
       <div class="events-search">
         <div class="events-search-icon" aria-hidden="true">
@@ -256,14 +265,6 @@
   <!-- ACTIONS -->
   <section class="page" id="pageActions" aria-label="Действия">
     <div class="section-header"><h2>Действия</h2><div class="section-line"></div></div>
-    <div class="install-banner card" id="installBanner">
-      <div class="install-banner-icon" aria-hidden="true">
-        <svg width="28" height="28" viewBox="0 0 24 24"><use href="/static/icons.svg#icon-download"/></svg>
-      </div>
-      <div class="install-banner-title">Установить RADAR</div>
-      <div class="install-banner-sub">Добавить на главный экран</div>
-      <button class="install-btn" id="installBtn" type="button">Установить</button>
-    </div>
     <div class="actions-grid">
       <button type="button" class="action-btn card" id="btnNotify" aria-label="Включить push-уведомления">
         <div class="ab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="/static/icons.svg#icon-bell"/></svg></div>
@@ -287,7 +288,7 @@
         <div class="ab-text">Журнал входов</div>
       </button>
       {% endif %}
-      <button type="button" class="action-btn card" id="btnRefresh" aria-label="Обновить данные">
+      <button type="button" class="action-btn action-btn-desktop card" id="btnRefresh" aria-label="Обновить данные">
         <div class="ab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="/static/icons.svg#icon-refresh"/></svg></div>
         <div class="ab-text">Обновить</div>
       </button>
