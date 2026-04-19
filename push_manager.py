@@ -10,6 +10,7 @@ import os
 import threading
 import time
 from typing import Optional, List
+from urllib.parse import urlparse
 
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives import serialization
@@ -25,8 +26,38 @@ from database import get_db, q, upsert_sub
 
 logger = logging.getLogger(__name__)
 
-VAPID_FILE   = os.path.join(cfg.PROJECT_DIR, ".vapid_keys.json")
-VAPID_CLAIMS = {"sub": "mailto:radar@localhost"}
+VAPID_FILE = os.path.join(cfg.PROJECT_DIR, ".vapid_keys.json")
+
+
+def _resolve_vapid_subject() -> str:
+    """Возвращает валидный VAPID subject.
+
+    Push-сервисы (FCM, Mozilla autopush, Apple) требуют, чтобы sub был либо
+    mailto:<email>, либо https://<url>. Невалидное значение (как прежний
+    mailto:radar@localhost — не маршрутизируемый домен) приводит к 400 и
+    тихо сломанным уведомлениям в production.
+
+    При пустом env используем placeholder и пишем WARNING, чтобы оператор
+    увидел в логах, что контакт нужно настроить. При невалидном префиксе
+    падаем — лучше не стартовать, чем работать с гарантированно отклоняемыми
+    запросами.
+    """
+    raw = os.getenv("VAPID_SUBJECT", "").strip()
+    if not raw:
+        logger.warning(
+            "VAPID_SUBJECT не задан, используется placeholder "
+            "'mailto:admin@example.com'. Для production укажите реальный "
+            "mailto: или https://-контакт в .env."
+        )
+        return "mailto:admin@example.com"
+    if not (raw.startswith("mailto:") or raw.startswith("https://")):
+        raise RuntimeError(
+            f"VAPID_SUBJECT={raw!r}: ожидается 'mailto:...' или 'https://...'."
+        )
+    return raw
+
+
+VAPID_CLAIMS = {"sub": _resolve_vapid_subject()}
 
 _keys_cache: Optional[dict] = None
 _lock = threading.Lock()
@@ -75,21 +106,68 @@ def get_public_key() -> str:
 
 
 # ── Подписки ─────────────────────────────────────────────────────────────────
+# Домены известных push-сервисов. Валидация endpoint защищает от того, чтобы
+# клиент зарегистрировал произвольный URL и превратил сервер в SSRF-шлюз при
+# будущих расширениях логики отправки.
+_ALLOWED_PUSH_HOSTS = (
+    "push.services.mozilla.com",
+    "updates.push.services.mozilla.com",
+    "fcm.googleapis.com",
+    "android.googleapis.com",
+    "push.apple.com",
+    "web.push.apple.com",
+    "notify.windows.com",
+)
+
+# p256dh — uncompressed P-256 public key (65 байт → ~88 base64url),
+# auth — 16 байт → ~24 base64url. Верхняя граница с запасом; нижняя — чтобы
+# отсекать очевидно невалидные значения до похода в БД.
+_MAX_KEY_LEN = 256
+_MIN_P256DH_LEN = 80
+_MIN_AUTH_LEN = 16
+
+
+def _is_valid_push_endpoint(endpoint: str) -> bool:
+    if not isinstance(endpoint, str) or len(endpoint) > 2048:
+        return False
+    try:
+        p = urlparse(endpoint)
+    except ValueError:
+        return False
+    if p.scheme != "https" or not p.hostname:
+        return False
+    host = p.hostname.lower()
+    return any(host == a or host.endswith("." + a) for a in _ALLOWED_PUSH_HOSTS)
+
+
 def save_subscription(subscription: dict, username: str = "") -> bool:
-    keys = subscription.get("keys", {})
+    if not isinstance(subscription, dict):
+        return False
+    keys = subscription.get("keys")
+    if not isinstance(keys, dict):
+        return False
     endpoint = subscription.get("endpoint", "")
-    if not endpoint or not keys.get("p256dh") or not keys.get("auth"):
+    p256dh = keys.get("p256dh", "")
+    auth = keys.get("auth", "")
+    if not endpoint or not isinstance(p256dh, str) or not isinstance(auth, str):
+        return False
+    if not _is_valid_push_endpoint(endpoint):
+        logger.warning("[push] Отклонён endpoint вне белого списка")
+        return False
+    if not (_MIN_P256DH_LEN <= len(p256dh) <= _MAX_KEY_LEN):
+        return False
+    if not (_MIN_AUTH_LEN <= len(auth) <= _MAX_KEY_LEN):
         return False
     try:
         with get_db() as cur:
             cur.execute(
                 upsert_sub(),
-                (endpoint, keys["p256dh"], keys["auth"], username, time.time()),
+                (endpoint, p256dh, auth, username, time.time()),
             )
         logger.info("[push] Подписка сохранена: %s", username or "anonymous")
         return True
-    except Exception as e:
-        logger.error("[push] Ошибка сохранения подписки: %s", e)
+    except Exception:
+        logger.exception("[push] Ошибка сохранения подписки")
         return False
 
 
@@ -97,8 +175,8 @@ def remove_subscription(endpoint: str) -> None:
     try:
         with get_db() as cur:
             cur.execute(q("DELETE FROM push_subscriptions WHERE endpoint=?"), (endpoint,))
-    except Exception as e:
-        logger.error("[push] Ошибка удаления подписки: %s", e)
+    except Exception:
+        logger.exception("[push] Ошибка удаления подписки")
 
 
 def get_all_subscriptions() -> List[dict]:
@@ -138,9 +216,12 @@ def send_push_to_all(title: str, body: str, tag: str = "radar-alert") -> int:
             if e.response and e.response.status_code in (404, 410):
                 dead.append(sub["endpoint"])
             else:
-                logger.warning("[push] Ошибка отправки: %s", e)
-        except Exception as e:
-            logger.warning("[push] Ошибка: %s", e)
+                # exc_info оставляем WARNING-уровнем: цикл может выдать много
+                # однотипных ошибок (сетевой blip на пуш-сервис), спамить
+                # ERROR traceback'ами на hot-path не хочется.
+                logger.warning("[push] Ошибка отправки", exc_info=True)
+        except Exception:
+            logger.warning("[push] Ошибка", exc_info=True)
     for ep in dead:
         remove_subscription(ep)
     if sent > 0:

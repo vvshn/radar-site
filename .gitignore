@@ -78,6 +78,10 @@ docker-compose.override.yml
 .claude/
 .qwen/
 
+# ── Офисные документы (отчёты аудита, временные lock-файлы Word) ────────────
+*.docx
+~$*
+
 # Auto Claude data directory
 .auto-claude/
 

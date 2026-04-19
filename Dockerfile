@@ -1,12 +1,35 @@
-FROM python:3.11-slim AS builder
+# ─────────────────────────────────────────────────────────────────────────────
+# Base image pinned by digest (manifest-list, multi-arch).
+#
+#   tag:     python:3.11.15-slim  (PYTHON_VERSION=3.11.15 внутри образа)
+#   digest:  sha256:233de06753d30d120b1a3ce359d8d3be8bda78524cd8f520c99883bfe33964cf
+#   fixed:   2026-04-19
+#
+# Тег без digest двигается: `python:3.11-slim` через год укажет на другой
+# образ, что сломает воспроизводимость билда. Digest гарантирует байт-в-байт
+# идентичный слой-предок между CI и production.
+#
+# Обновление (вручную, с ревью):
+#   TOKEN=$(curl -s "https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/python:pull" \
+#     | jq -r .token)
+#   curl -sI -H "Authorization: Bearer $TOKEN" \
+#     -H "Accept: application/vnd.oci.image.index.v1+json" \
+#     https://registry-1.docker.io/v2/library/python/manifests/3.11-slim \
+#     | awk 'tolower($1)=="docker-content-digest:"{print $2}'
+# Обе FROM-строки должны обновляться синхронно (builder + runtime).
+# ─────────────────────────────────────────────────────────────────────────────
+FROM python:3.11.15-slim@sha256:233de06753d30d120b1a3ce359d8d3be8bda78524cd8f520c99883bfe33964cf AS builder
 RUN apt-get update && apt-get install -y --no-install-recommends \
         gcc libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
 COPY requirements.txt .
-RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+# --require-hashes: каждая строка в lockfile должна иметь sha256, иначе билд
+# падает. Защищает от подмены пакета на зеркале и от коммита ручной правки в
+# requirements.txt (lockfile регенерируется через `make lock`).
+RUN pip install --no-cache-dir --prefix=/install --require-hashes -r requirements.txt
 
-FROM python:3.11-slim
+FROM python:3.11.15-slim@sha256:233de06753d30d120b1a3ce359d8d3be8bda78524cd8f520c99883bfe33964cf
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 RUN apt-get update && apt-get install -y --no-install-recommends libpq5 \

@@ -65,7 +65,7 @@ def generate() -> None:
     with open(CERT_FILE, "wb") as f:
         f.write(cert.public_bytes(serialization.Encoding.PEM))
 
-    print(f"✅ SSL-сертификат создан (действителен 10 лет)")
+    print("✅ SSL-сертификат создан (действителен 10 лет)")
     print(f"   Сертификат: {CERT_FILE}")
     print(f"   Ключ:       {KEY_FILE}")
 

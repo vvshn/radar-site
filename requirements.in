@@ -1,0 +1,32 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# РАДАР — источник истины для production-зависимостей.
+#
+# Диапазоны версий описаны здесь; воспроизводимый lockfile с хэшами —
+# requirements.txt, регенерируется через:
+#
+#     pip-compile --generate-hashes --resolver=backtracking requirements.in
+#
+# Обновление существующих пинов (ревью diff обязательно):
+#
+#     pip-compile --upgrade --generate-hashes --resolver=backtracking requirements.in
+#
+# В Dockerfile установка идёт с флагом --require-hashes: любое расхождение
+# хэша (подмена пакета, повреждение зеркала) прерывает билд.
+# ─────────────────────────────────────────────────────────────────────────────
+
+flask>=3.0,<4.0
+flask-limiter>=3.5,<4.0
+flask-wtf>=1.2,<2.0
+gunicorn>=21.2,<23.0
+matplotlib>=3.8,<4.0
+reportlab>=4.1,<5.0
+requests>=2.31,<3.0
+numpy>=1.26,<3.0
+scikit-learn>=1.4,<2.0
+bcrypt>=4.1,<5.0
+cryptography>=42.0,<44.0
+pywebpush>=2.0,<3.0
+# Production: psycopg2 (компилируется из исходников, требует libpq-dev).
+# Docker/разработка: psycopg2-binary допустим, т.к. Dockerfile ставит libpq5.
+psycopg2-binary>=2.9,<3.0
+python-dotenv>=1.0,<2.0

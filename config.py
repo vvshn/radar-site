@@ -2,6 +2,7 @@
 config.py — Централизованная конфигурация системы РАДАР.
 """
 
+import logging
 import os
 
 try:
@@ -9,6 +10,9 @@ try:
     load_dotenv()
 except ImportError:
     pass
+
+
+logger = logging.getLogger(__name__)
 
 
 def _env_int(name: str, default: int) -> int:
@@ -19,6 +23,25 @@ def _env_int(name: str, default: int) -> int:
         return int(raw)
     except ValueError:
         return default
+
+
+def _clamp(name: str, value: int, lo: int, hi: int | None = None) -> int:
+    """Ограничивает value диапазоном [lo, hi] и логирует WARNING при выходе.
+
+    Защищает параметры безопасности от случайного или намеренного ослабления
+    через env (например, BCRYPT_ROUNDS=4 → хэши уязвимы к offline-подбору).
+    """
+    clamped = value
+    if clamped < lo:
+        clamped = lo
+    if hi is not None and clamped > hi:
+        clamped = hi
+    if clamped != value:
+        logger.warning(
+            "%s=%d вне допустимого диапазона [%s..%s], применено %d",
+            name, value, lo, hi if hi is not None else "∞", clamped,
+        )
+    return clamped
 
 
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -38,10 +61,15 @@ DB_FILE = os.getenv("MONITORING_DB", os.path.join(PROJECT_DIR, "monitoring.db"))
 DATABASE_URL = os.getenv("DATABASE_URL", "")
 
 # ── Безопасность ────────────────────────────────────────────────────────────
-MAX_LOGIN_ATTEMPTS = _env_int("MAX_LOGIN_ATTEMPTS", 5)
-LOCKOUT_SECONDS    = _env_int("LOCKOUT_SECONDS", 300)
-SESSION_TIMEOUT    = _env_int("SESSION_TIMEOUT", 1800)
-BCRYPT_ROUNDS      = _env_int("BCRYPT_ROUNDS", 12)
+# Нижние/верхние границы защищают параметры от ослабления через env.
+# BCRYPT_ROUNDS < 10 — хэши уязвимы к offline-подбору; > 15 — неприемлемые
+# задержки логина. MAX_LOGIN_ATTEMPTS < 3 делает UX невыносимым, при этом
+# не добавляет защиты (brute-force всё равно блокируется). LOCKOUT_SECONDS < 60
+# и SESSION_TIMEOUT < 300 — бесполезно короткие окна защиты.
+MAX_LOGIN_ATTEMPTS = _clamp("MAX_LOGIN_ATTEMPTS", _env_int("MAX_LOGIN_ATTEMPTS", 5), 3)
+LOCKOUT_SECONDS    = _clamp("LOCKOUT_SECONDS",    _env_int("LOCKOUT_SECONDS", 300), 60)
+SESSION_TIMEOUT    = _clamp("SESSION_TIMEOUT",    _env_int("SESSION_TIMEOUT", 1800), 300)
+BCRYPT_ROUNDS      = _clamp("BCRYPT_ROUNDS",      _env_int("BCRYPT_ROUNDS", 12), 10, 15)
 MAX_USERNAME_LEN   = 64
 MAX_PASSWORD_LEN   = 256
 MIN_PASSWORD_LEN   = 8

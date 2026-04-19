@@ -1,0 +1,35 @@
+# Минимальный pyproject: конфиги линтеров. Проект сам не билдится как пакет —
+# зависимости управляются через requirements*.in / pip-compile.
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+extend-exclude = [
+    ".venv",
+    "__pycache__",
+    ".auto-claude",
+    "generate_audit_report.py",  # разовый скрипт генерации отчёта аудита
+]
+
+[tool.ruff.lint]
+# Дефолтная связка E (pycodestyle errors) + F (pyflakes) — критичные ошибки.
+# Правила стиля (W, I, etc.) отдельно: сначала зафиксируем ноль F-/E-ошибок,
+# потом поэтапно ужесточим.
+select = ["E", "F"]
+# E701/E702 — автор целенаправленно использует однострочные if и semicolons
+# в инициализации (web_dashboard.py: fig/axes setup). Стилистика, не баг.
+ignore = ["E701", "E702"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["F401", "F811"]  # фикстуры pytest часто «не используются» формально
+
+[tool.bandit]
+exclude_dirs = ["tests", ".venv", "__pycache__", ".auto-claude"]
+# B105: heuristic «hardcoded password» ложно срабатывает на имена env-переменных
+#       и значения bool-полей must_change_password (init_users.py, telegram_bot.py).
+#       Реальные хардкоды секретов ловятся detect-secrets (см. pre-commit).
+# B110/B112: try/except/pass и /continue — сознательные fallback-цепочки поиска
+#       шрифта DejaVu в web_dashboard._register_font (перебор путей, ошибки ожидаемы).
+# B311: random используется в data_simulator для симуляции сенсорного шума,
+#       никакой безопасности это не касается.
+skips = ["B105", "B110", "B112", "B311"]

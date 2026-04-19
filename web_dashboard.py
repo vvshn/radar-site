@@ -5,7 +5,6 @@ SSE + PWA + Push + PostgreSQL/SQLite.
 
 import json
 import logging
-import math
 import os
 import queue
 import secrets
@@ -20,7 +19,13 @@ from urllib.parse import urlparse
 
 import matplotlib
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt
+# Используем объектно-ориентированный API matplotlib (Figure + FigureCanvasAgg),
+# а не pyplot: pyplot хранит глобальный реестр фигур и не потокобезопасен.
+# В Flask-приложении /report и /pwa/icon рендерятся из разных HTTP-потоков
+# одновременно, что с pyplot приводит к коррумпированным PNG и утечкам figure.
+from matplotlib.figure import Figure
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.patches import Circle
 import numpy as np
 
 from flask import (Flask, Response, jsonify, redirect, render_template,
@@ -181,8 +186,8 @@ def _restore_login_attempts() -> None:
                 "ORDER BY id DESC LIMIT 500"
             )
             rows = cur.fetchall()
-    except Exception as e:
-        logger.warning("[brute-force] Не удалось восстановить блокировки: %s", e)
+    except Exception:
+        logger.warning("[brute-force] Не удалось восстановить блокировки", exc_info=True)
         return
 
     now = time.time()
@@ -207,8 +212,6 @@ def _restore_login_attempts() -> None:
 
     if restored > 0:
         logger.info("[brute-force] Восстановлено %d записей из audit_log", restored)
-        if not _login_attempts[ip]:
-                del _login_attempts[ip]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -240,8 +243,8 @@ def _load_users() -> dict:
                 cfg.USERS_FILE,
             )
             return {}
-        except (json.JSONDecodeError, OSError) as e:
-            logger.error("Ошибка чтения users.json: %s", e)
+        except (json.JSONDecodeError, OSError):
+            logger.exception("Ошибка чтения users.json")
             return {}
 
 
@@ -263,8 +266,8 @@ def _save_users(users: dict) -> None:
             except OSError:
                 pass
             os.replace(tmp_path, cfg.USERS_FILE)
-        except OSError as e:
-            logger.error("Не удалось сохранить users.json: %s", e)
+        except OSError:
+            logger.exception("Не удалось сохранить users.json")
             try:
                 os.remove(tmp_path)
             except OSError:
@@ -439,10 +442,17 @@ _simulator: Optional[PumpSimulator]   = None
 _bot:       Optional[TelegramBot]     = None
 _stop_event = threading.Event()
 _session_start = time.time()
-_alert_counts  = {l.value: 0 for l in AlertLevel}
+_alert_counts  = {lvl.value: 0 for lvl in AlertLevel}
+_alert_counts_lock = threading.Lock()
 _initialized   = False
 _init_lock     = threading.Lock()
 _worker_threads: List[threading.Thread] = []
+# Асинхронная запись истории в БД: data_loop кладёт строки в очередь, отдельный
+# поток _db_writer() пишет их. При зависании PostgreSQL data_loop и SSE не
+# тормозят, события просто копятся в очереди (до 1000 штук ≈ 17 минут при
+# DB_WRITE_INTERVAL=1с). Переполнение — дропаем старейшее с WARNING.
+_db_write_queue: "queue.Queue[tuple]" = queue.Queue(maxsize=1000)
+_db_write_dropped = 0
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -455,26 +465,20 @@ def _utcnow() -> datetime:
 
 def log_event(event_type: str, message: str) -> None:
     now = _utcnow().strftime("%H:%M:%S")
-    try:
-        with get_db() as cur:
-            cur.execute(
-                q("INSERT INTO events(time, type, message, ts) VALUES (?,?,?,?)"),
-                (now, event_type, message, time.time()),
-            )
-    except Exception as e:
-        logger.error("[log_event] %s", e)
+    _enqueue_db_write(
+        _EVENT_INSERT_SQL,
+        (now, event_type, message, time.time()),
+        kind="log_event",
+    )
 
 
 def log_audit(username: str, ip: str, success: bool, reason: str = "") -> None:
     now = _utcnow().strftime("%d.%m.%Y %H:%M:%S")
-    try:
-        with get_db() as cur:
-            cur.execute(
-                q("INSERT INTO audit_log(ts, username, ip, success, reason) VALUES (?,?,?,?,?)"),
-                (now, username, ip, int(success), reason),
-            )
-    except Exception as e:
-        logger.error("[log_audit] %s", e)
+    _enqueue_db_write(
+        _AUDIT_INSERT_SQL,
+        (now, username, ip, int(success), reason),
+        kind="log_audit",
+    )
 
 
 def _cleanup_db() -> None:
@@ -489,13 +493,13 @@ def _cleanup_db() -> None:
                 deleted = d1 + d2
                 if deleted > 0:
                     logger.info("[cleanup] Удалено %d записей", deleted)
-        except Exception as e:
-            logger.error("[cleanup] %s", e)
+        except Exception:
+            logger.exception("[cleanup]")
         # Очистка брутфорс-защиты от устаревших IP
         try:
             _purge_login_attempts()
-        except Exception as e:
-            logger.error("[cleanup] login_attempts: %s", e)
+        except Exception:
+            logger.exception("[cleanup] login_attempts")
         _stop_event.wait(cfg.DB_CLEANUP_INTERVAL)
 
 
@@ -511,7 +515,8 @@ def _init_simulator(failure_mode: str = "bearing", degradation_rate: float = 0.0
 
     def db_cb(record: MonitoringRecord) -> None:
         r, d = record.report, record.data
-        _alert_counts[r.alert_level.value] = _alert_counts.get(r.alert_level.value, 0) + 1
+        with _alert_counts_lock:
+            _alert_counts[r.alert_level.value] = _alert_counts.get(r.alert_level.value, 0) + 1
         msg = (f"Health={r.health:.1f}, V={d.get('vibration', 0):.3f}, "
                f"T={d.get('temperature', 0):.1f}, P={d.get('pressure', 0):.3f}, "
                f"Ps={d.get('suction_pressure', 0):.2f}, I={d.get('current', 0):.2f}")
@@ -528,8 +533,8 @@ def _init_simulator(failure_mode: str = "bearing", degradation_rate: float = 0.0
             def _push_worker():
                 try:
                     send_push_to_all(title=title, body=body, tag=tag)
-                except Exception as e:
-                    logger.warning("[push] %s", e)
+                except Exception:
+                    logger.warning("[push]", exc_info=True)
 
             threading.Thread(target=_push_worker, daemon=True, name="PushSend").start()
 
@@ -598,8 +603,8 @@ def _register_bot_commands() -> None:
                     f"{md2_escape(r['message'])}"
                 )
             return "\n".join(lines)
-        except Exception as e:
-            logger.error("[bot] %s", e)
+        except Exception:
+            logger.exception("[bot]")
             return md2_escape("\u26a0\ufe0f Ошибка чтения")
 
     def reset_cb() -> str:
@@ -655,7 +660,66 @@ def _broadcast(data: dict) -> None:
             logger.warning("[sse] удалено %d мёртвых очередей", len(dead))
 
 
+_HISTORY_INSERT_SQL = (
+    "INSERT INTO history(ts,time,vibration,temperature,pressure,"
+    "suction_pressure,current,health,status) VALUES (?,?,?,?,?,?,?,?,?)"
+)
+_EVENT_INSERT_SQL = (
+    "INSERT INTO events(time, type, message, ts) VALUES (?,?,?,?)"
+)
+_AUDIT_INSERT_SQL = (
+    "INSERT INTO audit_log(ts, username, ip, success, reason) VALUES (?,?,?,?,?)"
+)
+
+
+def _db_writer() -> None:
+    """Фоновый writer: пишет history/events/audit строки из очереди в БД.
+
+    Изоляция от HTTP-обработчиков и data_loop: если PostgreSQL зависнет,
+    writer будет блокироваться на get_db(), но login/data_loop/SSE продолжат
+    работать. При восстановлении БД очередь разгребётся.
+
+    Элемент очереди: (sql, params).
+    """
+    while not _stop_event.is_set():
+        try:
+            item = _db_write_queue.get(timeout=1)
+        except queue.Empty:
+            continue
+        sql, params = item
+        try:
+            with get_db() as cur:
+                cur.execute(q(sql), params)
+        except Exception:
+            logger.exception("[db_writer]")
+
+
+def _enqueue_db_write(sql: str, params: tuple, kind: str) -> None:
+    """Кладёт запись в очередь, при переполнении дропает старейшую.
+
+    HTTP-обработчики (login, change_password) и data_loop вызывают это
+    вместо прямого execute — чтобы не блокироваться при недоступной БД.
+    Переполнение логируется раз в 100 дропов на каждый вид записи.
+    """
+    global _db_write_dropped
+    try:
+        _db_write_queue.put_nowait((sql, params))
+    except queue.Full:
+        try:
+            _db_write_queue.get_nowait()
+            _db_write_queue.put_nowait((sql, params))
+        except (queue.Empty, queue.Full):
+            pass
+        _db_write_dropped += 1
+        if _db_write_dropped % 100 == 1:
+            logger.warning(
+                "[%s] очередь записи переполнена, дропнуто всего %d",
+                kind, _db_write_dropped,
+            )
+
+
 def _data_loop() -> None:
+    global _db_write_dropped
     db_counter = 0
     while not _stop_event.is_set():
         try:
@@ -684,17 +748,15 @@ def _data_loop() -> None:
             })
             db_counter += 1
             if db_counter % cfg.DB_WRITE_INTERVAL == 0:
-                try:
-                    with get_db() as cur:
-                        cur.execute(
-                            q("INSERT INTO history(ts,time,vibration,temperature,pressure,"
-                              "suction_pressure,current,health,status) VALUES (?,?,?,?,?,?,?,?,?)"),
-                            (time.time(), now, data["vibration"], data["temperature"],
-                             data["pressure"], data["suction_pressure"],
-                             data["current"], r.health, r.alert_level.value),
-                        )
-                except Exception as e:
-                    logger.error("[data_loop] DB: %s", e)
+                _enqueue_db_write(
+                    _HISTORY_INSERT_SQL,
+                    (
+                        time.time(), now, data["vibration"], data["temperature"],
+                        data["pressure"], data["suction_pressure"],
+                        data["current"], r.health, r.alert_level.value,
+                    ),
+                    kind="data_loop",
+                )
             _stop_event.wait(1.0)
         except Exception as e:
             logger.error("[data_loop] %s", e, exc_info=True)
@@ -716,8 +778,9 @@ def init_app(failure_mode: str = "bearing", degradation_rate: float = 0.0004,
         _init_simulator(failure_mode, degradation_rate)
         t1 = threading.Thread(target=_data_loop, daemon=True, name="DataLoop")
         t2 = threading.Thread(target=_cleanup_db, daemon=True, name="DBCleanup")
-        t1.start(); t2.start()
-        _worker_threads.extend([t1, t2])
+        t3 = threading.Thread(target=_db_writer, daemon=True, name="DBWriter")
+        t1.start(); t2.start(); t3.start()
+        _worker_threads.extend([t1, t2, t3])
         _initialized = True
         logger.info("Приложение инициализировано (http_mode=%s)", http_mode)
 
@@ -966,8 +1029,8 @@ def api_events():
             cur.execute("SELECT time, type, message FROM events ORDER BY id DESC LIMIT 50")
             rows = cur.fetchall()
         return jsonify([dict(r) for r in rows])
-    except Exception as e:
-        logger.error("[api_events] %s", e)
+    except Exception:
+        logger.exception("[api_events]")
         return jsonify({"error": "Ошибка"}), 500
 
 
@@ -976,9 +1039,11 @@ def api_events():
 def api_stats():
     with _lock:
         total_records = len(_history)
+    with _alert_counts_lock:
+        counts_snapshot = dict(_alert_counts)
     return jsonify({
         "uptime_seconds": int(time.time() - _session_start),
-        "total_records": total_records, "alert_counts": _alert_counts,
+        "total_records": total_records, "alert_counts": counts_snapshot,
         "bot_active": _bot is not None,
     })
 
@@ -992,8 +1057,8 @@ def api_audit():
                         "FROM audit_log ORDER BY id DESC LIMIT 100")
             rows = cur.fetchall()
         return jsonify([dict(r) for r in rows])
-    except Exception as e:
-        logger.error("[api_audit] %s", e)
+    except Exception:
+        logger.exception("[api_audit]")
         return jsonify({"error": "Ошибка"}), 500
 
 
@@ -1043,7 +1108,9 @@ def report():
             ("LEFTPADDING", (0, 0), (-1, -1), 10),
         ]))
         elements += [tbl, Spacer(1, 18)]
-        fig, axes = plt.subplots(2, 2, figsize=(11, 6))
+        fig = Figure(figsize=(11, 6))
+        FigureCanvasAgg(fig)  # привязка backend — без pyplot
+        axes = fig.subplots(2, 2)
         for ax, (idx, label, color) in zip(axes.flatten(), [
             (1, "Вибрация (мм/с)", "#ef4444"), (2, "Температура (°C)", "#f97316"),
             (3, "Давл.нагн. (бар)", "#3b82f6"), (4, "Давл.всас. (бар)", "#10b981"),
@@ -1053,11 +1120,14 @@ def report():
             ax.grid(alpha=0.25)
             ax.spines["top"].set_visible(False)
             ax.spines["right"].set_visible(False)
-        plt.suptitle("Динамика параметров", fontsize=11, fontweight="bold", y=1.01)
-        plt.tight_layout()
+        fig.suptitle("Динамика параметров", fontsize=11, fontweight="bold", y=1.01)
+        fig.tight_layout()
         img_buf = BytesIO()
-        plt.savefig(img_buf, format="png", bbox_inches="tight", facecolor="white", dpi=130)
-        plt.close(fig)
+        # fig.savefig на Figure, созданном без pyplot, потокобезопасен и
+        # поддерживает все kwargs (bbox_inches, facecolor, dpi). Явный canvas
+        # привязывает backend и удерживает reference до конца метода.
+        fig.savefig(img_buf, format="png", bbox_inches="tight",
+                    facecolor="white", dpi=130)
         img_buf.seek(0)
         elements.append(Image(img_buf, width=7*inch, height=4*inch))
     doc.build(elements)
@@ -1094,20 +1164,21 @@ _pwa_icon_lock = threading.Lock()
 
 def _render_pwa_icon(size: int) -> bytes:
     fig_s = size / 100
-    fig, ax = plt.subplots(figsize=(fig_s, fig_s), dpi=100)
+    fig = Figure(figsize=(fig_s, fig_s), dpi=100)
+    FigureCanvasAgg(fig)  # привязка backend — без pyplot
+    ax = fig.subplots()
     ax.set_xlim(0, 1); ax.set_ylim(0, 1); ax.set_aspect("equal"); ax.axis("off")
     fig.patch.set_facecolor("#0f172a")
     for r in [0.4, 0.3, 0.2]:
-        ax.add_patch(plt.Circle((0.5, 0.5), r, fill=False, color="#06b6d4",
-                                linewidth=max(1, size/100), alpha=0.4))
+        ax.add_patch(Circle((0.5, 0.5), r, fill=False, color="#06b6d4",
+                            linewidth=max(1, size/100), alpha=0.4))
     ax.plot(0.5, 0.5, "o", color="#06b6d4", markersize=max(3, size/25))
     angle = np.pi / 4
     ax.plot([0.5, 0.5 + 0.38*np.cos(angle)], [0.5, 0.5 + 0.38*np.sin(angle)],
             color="#3b82f6", linewidth=max(1, size/80), alpha=0.8)
     icon_buf = BytesIO()
-    plt.savefig(icon_buf, format="png", bbox_inches="tight", pad_inches=0,
+    fig.savefig(icon_buf, format="png", bbox_inches="tight", pad_inches=0,
                 facecolor="#0f172a", dpi=100)
-    plt.close(fig)
     return icon_buf.getvalue()
 
 

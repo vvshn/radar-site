@@ -7,6 +7,52 @@ on:
     branches: [ main ]
 
 jobs:
+  # Lint и static-security — быстрые (≈10 сек), бегут параллельно с тестами,
+  # чтобы не дожидаться матрицы python-версий для фидбэка по стилю/скану.
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dev tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install --require-hashes -r requirements-dev.txt
+      - name: ruff
+        run: ruff check .
+      - name: bandit
+        run: bandit -r . -c pyproject.toml
+
+  # Хэши lockfile должны соответствовать requirements.in: ловит ситуацию,
+  # когда разработчик правит .in и забыл пересобрать .txt (или наоборот).
+  lock-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install pip-tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install --require-hashes -r requirements-dev.txt
+      - name: Verify requirements.txt is in sync with requirements.in
+        run: |
+          # Перегенерируем в /tmp без header'а (в header'е меняется имя output-file,
+          # что сбило бы наивный diff), сравниваем тело.
+          pip-compile --generate-hashes --resolver=backtracking --no-header \
+            --output-file=/tmp/requirements.check requirements.in
+          grep -v '^#' requirements.txt    > /tmp/current.body
+          grep -v '^#' /tmp/requirements.check > /tmp/check.body
+          diff -u /tmp/current.body /tmp/check.body || {
+            echo "::error::requirements.txt не пересобран из requirements.in — запустите 'make lock'";
+            exit 1;
+          }
+
   test:
     runs-on: ubuntu-latest
     strategy:
@@ -25,8 +71,8 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install pytest
+          pip install --require-hashes -r requirements.txt
+          pip install --require-hashes -r requirements-dev.txt
 
       - name: Run tests
         run: python -m pytest tests/ -v

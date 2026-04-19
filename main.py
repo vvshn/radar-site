@@ -89,7 +89,7 @@ def run_console(args: argparse.Namespace) -> None:
     step = 0
     while _running:
         data   = simulator.generate()
-        record = system.process(data)
+        system.process(data)
         step  += 1
 
         if step % 10 == 0:
@@ -125,7 +125,8 @@ def run_web(args: argparse.Namespace) -> None:
         logger.warning("⚠️  Запуск без HTTPS — только для разработки!")
 
     host = args.host
-    if host == "0.0.0.0":
+    # Строковое сравнение для warning'а оператору, не реальный bind.
+    if host == "0.0.0.0":  # nosec B104
         logger.warning("⚠️  Привязка к 0.0.0.0 — сервер доступен извне!")
 
     logger.info("=" * 55)

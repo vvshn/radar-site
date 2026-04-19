@@ -321,59 +321,189 @@ cooldown игнорируется). Это исключает шум при ко
 
 ## 5. Быстрый старт
 
-**Требования:** Python 3.11+, опционально PostgreSQL 14+.
+**Требования:**
+- Python 3.11 или 3.12
+- `pip`, `git`, `make` (последний опционально, но удобно)
+- PostgreSQL 14+ — опционально; без него используется встроенный SQLite
+
+Запуск в пять шагов (локально, без Docker):
+
+### Шаг 1 — клонирование и venv
 
 ```bash
 git clone https://github.com/<owner>/radar.git
 cd radar
 
-python -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate           # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-
-cp .env.example .env
-# отредактируйте .env: SECRET_KEY, DATABASE_URL, TELEGRAM_BOT_TOKEN, ...
-
-python init_users.py                # создаст users.json с дефолтными аккаунтами
-python main.py --web                # HTTPS на https://localhost:5000
+python -m pip install --upgrade pip
 ```
 
-При первом входе система **обяжет сменить пароль**. Дефолтные учётные
-данные:
+### Шаг 2 — зависимости
 
-| Логин    | Пароль        | Роль          |
-|----------|---------------|---------------|
-| admin    | radar2026     | Администратор |
-| engineer | engineer123   | Инженер       |
-| operator | operator123   | Оператор      |
+Все пакеты зафиксированы по SHA256 в `requirements.txt` (регенерируется из
+`requirements.in` через `pip-compile`). Установите prod + dev инструменты:
 
-> ⚠️ **Это пароли для первого входа**. Смените их сразу.
+```bash
+pip install --require-hashes -r requirements.txt
+pip install --require-hashes -r requirements-dev.txt
+# или одной командой:
+make install-dev
+```
+
+Флаг `--require-hashes` гарантирует, что ни один пакет не подменится между
+dev-машиной и production — если зеркало отдаст изменённый архив, pip
+откажется ставить.
+
+### Шаг 3 — конфигурация
+
+```bash
+cp .env.example .env
+```
+
+В `.env` обязательно заполните минимум **один** параметр — `SECRET_KEY`
+(ключ Flask-сессий и CSRF):
+
+```bash
+python -c "import secrets; print(secrets.token_hex(32))"
+# скопируйте вывод в .env как SECRET_KEY=...
+```
+
+Остальное можно оставить по умолчанию:
+- `DATABASE_URL` пуст → встроенный SQLite (`monitoring.db` в корне репо).
+- `TELEGRAM_BOT_TOKEN` пуст → бот выключен.
+- `VAPID_SUBJECT` можно оставить `mailto:admin@example.com` для локальной
+  разработки (для production укажите реальный контакт — см. § 7).
+
+### Шаг 4 — пользователи
+
+```bash
+python init_users.py
+```
+
+Создаёт три дефолтных аккаунта (`admin` / `engineer` / `operator`) со
+**случайными** паролями. Пароли выписываются в файл `.initial_credentials`
+в корне репо с правами `0600`:
+
+```bash
+cat .initial_credentials      # посмотреть и запомнить
+rm  .initial_credentials      # удалить после первого входа
+```
+
+| Логин    | Роль          | Права                              |
+|----------|---------------|------------------------------------|
+| admin    | Администратор | дашборд, отчёты, тест-алерт, аудит |
+| engineer | Инженер       | дашборд, отчёты, аудит             |
+| operator | Оператор      | только дашборд                     |
+
+При первом входе система **обяжет сменить пароль**.
+
+### Шаг 5 — запуск
+
+```bash
+python main.py --web
+```
+
+При первом старте сгенерируется self-signed SSL-сертификат
+(`cert.pem`/`key.pem`). Откройте:
+
+```
+https://localhost:5000
+```
+
+Браузер покажет предупреждение — это ожидаемо для self-signed. Нажмите
+«Перейти» (в production поставьте реальный сертификат через reverse
+proxy, см. § 11).
+
+### Типовые проблемы
+
+- **`ModuleNotFoundError` при старте** — не активирован venv. Проверьте,
+  что в терминале в начале строки стоит `(.venv)`.
+- **`SECRET_KEY невозможно сохранить`** — процессу не хватает прав записи
+  в каталог репо. Либо задайте `SECRET_KEY` через env, либо выставьте
+  `FLASK_ENV=development` (тогда ключ эфемерный, допустимо только для
+  dev).
+- **`cryptography` / `psycopg2-binary` не ставится** — поставьте
+  системные заголовки: `apt install libpq-dev build-essential` (Debian),
+  `brew install libpq` (macOS).
+- **Порт 5000 занят** — `python main.py --web --port 5050`.
+- **Входите, но сразу логинит обратно** — cookie не сохраняется из-за
+  self-signed HTTPS и браузерных политик. Проверьте `.env`: для dev
+  допустимо `FLASK_ENV=development`, для production обязателен валидный
+  сертификат.
 
 ### Консольный режим (без веба)
+
+Нужен, если хочется посмотреть работу симулятора и детектора без
+HTTP-интерфейса:
 
 ```bash
 python main.py --mode bearing --rate 0.0004 --interval 1.0
 ```
 
 Параметры:
-- `--mode` — `bearing` / `seal` / `overload`
-- `--rate` — скорость деградации (0.0004 ≈ отказ за ~40 мин)
+- `--mode` — сценарий деградации: `bearing` / `seal` / `overload`
+- `--rate` — скорость деградации: `0.0004` ≈ отказ за ~40 мин
 - `--interval` — период генерации точек, сек
 
 ---
 
 ## 6. Запуск в Docker
 
+Если нет Python/PostgreSQL локально — проще через Docker Compose.
+
+### Шаг 1 — конфигурация
+
 ```bash
 cp .env.example .env
-# заполните SECRET_KEY и POSTGRES_PASSWORD
+```
 
+В `.env` заполните минимум:
+- `SECRET_KEY` (см. § 5, шаг 3)
+- `POSTGRES_PASSWORD` — пароль для встроенного Postgres-контейнера
+- `DATABASE_URL=postgresql://radar:<тот же пароль>@db:5432/radar`
+  (`db` — имя сервиса в docker-compose.yml, не `localhost`)
+
+### Шаг 2 — сборка и старт
+
+```bash
 docker compose up --build
 ```
 
+Первый билд: ~2–3 минуты (ставит deps + компилирует `psycopg2-binary`).
+Дальше — секунды из кеша слоёв.
+
+Образ пинится по SHA256 digest (`Dockerfile:21,31`), так что билд
+воспроизводим между машинами и во времени.
+
 Дашборд: <https://localhost:5000>
 
-В Docker используется `gunicorn -c gunicorn.conf.py wsgi:app`
+### Шаг 3 — первые пользователи
+
+Контейнер автоматически запустит `init_users.py` при первом старте (см.
+`Dockerfile:39`). Пароли выпишутся в `.initial_credentials` внутри
+контейнера — вытащите их так:
+
+```bash
+docker compose exec radar cat /app/.initial_credentials
+```
+
+После первого входа удалите файл:
+
+```bash
+docker compose exec radar rm /app/.initial_credentials
+```
+
+### Остановка / логи / обновление
+
+```bash
+docker compose logs -f radar    # живые логи приложения
+docker compose down             # остановить, данные Postgres остаются в volume
+docker compose down -v          # + удалить данные (полная очистка)
+docker compose pull && docker compose up -d --build   # обновить
+```
+
+В контейнере используется `gunicorn -c gunicorn.conf.py wsgi:app`
 (см. [§ 11](#11-производственное-развёртывание)).
 
 ---
@@ -395,12 +525,19 @@ docker compose up --build
 | `DB_RETENTION_HOURS` | 168           | Сколько часов хранить history/events    |
 | `TRUST_PROXY`        | 0             | `1` для запуска за reverse proxy        |
 | `FLASK_ENV`          | —             | `development` разрешает эфемерный ключ  |
-| `VAPID_PUBLIC_KEY`   | —             | Публичный VAPID-ключ для Web Push       |
-| `VAPID_PRIVATE_KEY`  | —             | Приватный VAPID-ключ                    |
-| `VAPID_CLAIM_EMAIL`  | —             | Контактный email в VAPID JWT            |
+| `VAPID_SUBJECT`      | (placeholder) | Контакт для push-сервисов: `mailto:...` или `https://...` |
 
-VAPID-ключи генерируются один раз: `python -m py_vapid` или
-`openssl ecparam -name prime256v1 -genkey -noout -out vapid_private.pem`.
+VAPID-ключи генерируются **автоматически** при первом старте и кладутся
+в `.vapid_keys.json` (права 0600). Ключевая пара живёт всё время работы
+инсталляции; удаление файла отвяжет все существующие push-подписки —
+пользователям придётся подписаться заново.
+
+`VAPID_SUBJECT` — это email или URL, по которому push-сервисы (FCM,
+Mozilla autopush, Apple) свяжутся с владельцем при проблемах. Для
+production укажите реальный маршрутизируемый домен, например
+`mailto:ops@example.com` или `https://radar.example.com`. Значения с
+невалидным префиксом (не `mailto:` и не `https://`) приведут к отказу
+запуска — лучше, чем тихо отклоняемые уведомления.
 
 ---
 
@@ -604,17 +741,70 @@ python -c "from py_vapid import Vapid; v = Vapid(); v.generate_keys(); \
 
 ## 12. Тестирование
 
+Зависимости уже стоят после `make install-dev` (см. § 5, шаг 2).
+
 ```bash
-pip install pytest
+make test                # pytest
+# или напрямую:
 python -m pytest tests/ -v
 ```
 
-Тесты в `tests/` покрывают:
-- Симулятор: сценарии деградации, диапазоны параметров
-- Детектор: Z-score, IF, прогноз RUL
-- Web-приложение: маршруты, авторизация, CSRF
+Тесты в `tests/`:
+- `test_basic.py` — симулятор (сценарии деградации, диапазоны), детектор
+  (Z-score, IF, прогноз RUL).
+- `test_web.py` — HTTP-маршруты, авторизация, CSRF, SSE, PDF-отчёт.
+- `test_security.py` — CSRF-матрица, брутфорс-блокировка,
+  timing-mitigation, ACL admin/engineer/operator, cookie-флаги,
+  whitelist push-endpoint.
 
 Симулятор принимает `seed` для воспроизводимости.
+
+### Линтеры и статический анализ
+
+```bash
+ruff check .                           # стиль + pyflakes
+bandit -r . -c pyproject.toml          # статический security-сканер
+```
+
+Конфиги в `pyproject.toml`. Оба интегрированы в CI и падают при регрессиях.
+
+### CI
+
+`.github/workflows/ci.yml` запускает на каждый push/PR в `main` три
+параллельных job'а:
+
+| Job          | Проверка                                                    |
+|--------------|-------------------------------------------------------------|
+| `lint`       | `ruff check .` + `bandit -r . -c pyproject.toml`            |
+| `lock-check` | Регенерирует `requirements.txt` из `.in` — diff должен быть пуст |
+| `test`       | `pytest tests/ -v` на матрице Python 3.11 / 3.12            |
+
+Все установки в CI идут с `--require-hashes` — воспроизводимость сборки
+гарантирована.
+
+### Обновление зависимостей
+
+Правите `requirements.in` или `requirements-dev.in`, потом:
+
+```bash
+make lock          # пересобрать lockfile (тот же резолвер, что и было)
+make lock-upgrade  # поднять пины до верхних границ и пересобрать
+```
+
+Ревью diff'а `requirements*.txt` в PR — достаточная запись об апгрейде.
+
+### Pre-commit хуки
+
+Защита от случайного коммита секретов (`detect-secrets`) и базовая
+гигиена:
+
+```bash
+pre-commit install                 # один раз
+pre-commit run --all-files         # прогнать по всему репо
+```
+
+Конфиг — `.pre-commit-config.yaml`, baseline разрешённых findings —
+`.secrets.baseline`.
 
 ---
 
@@ -635,8 +825,14 @@ radar/
 ├── web_dashboard.py        ← Flask-приложение
 ├── init_users.py           ← управление пользователями
 ├── generate_cert.py        ← self-signed SSL для dev
-├── requirements.txt
-├── Dockerfile
+├── requirements.in         ← источник истины (prod зависимости)
+├── requirements.txt        ← lockfile с sha256 (pip-compile)
+├── requirements-dev.in     ← dev-зависимости (pytest, ruff, bandit, ...)
+├── requirements-dev.txt    ← dev lockfile
+├── pyproject.toml          ← конфиги ruff/bandit
+├── Makefile                ← make lock / test / install-dev
+├── .pre-commit-config.yaml ← detect-secrets + базовая гигиена
+├── Dockerfile              ← base image pinned by digest
 ├── docker-compose.yml
 ├── templates/
 │   ├── index.html          ← дашборд

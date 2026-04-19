@@ -6,7 +6,7 @@ import math
 import statistics
 import logging
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum
 from typing import Dict, List, Optional
 
@@ -170,8 +170,8 @@ class AnomalyDetector:
                     n_jobs=1,  # FIX: n_jobs=1 для стабильности в потоках
                 )
                 self._if_model.fit(np.array(self._if_buffer))
-            except Exception as e:
-                logger.warning("IF retrain failed: %s", e)
+            except Exception:
+                logger.warning("IF retrain failed", exc_info=True)
                 return 0.0
         if self._if_model is None:
             return 0.0

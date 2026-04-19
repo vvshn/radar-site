@@ -1,0 +1,21 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Dev-зависимости: CI, локальная разработка, pre-commit, security-сканеры.
+# В production не ставятся — Dockerfile использует requirements.txt.
+#
+# Регенерация lockfile:
+#
+#     pip-compile --generate-hashes --resolver=backtracking requirements-dev.in
+#
+# Установка:
+#
+#     pip install --require-hashes -r requirements.txt -r requirements-dev.txt
+# ─────────────────────────────────────────────────────────────────────────────
+
+-c requirements.txt
+
+pytest>=8,<9
+pip-tools>=7,<8
+pre-commit>=3,<5
+detect-secrets>=1.5,<2.0
+ruff>=0.6,<1.0
+bandit>=1.7,<2.0

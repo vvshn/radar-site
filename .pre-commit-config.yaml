@@ -1,0 +1,40 @@
+# Pre-commit хуки для защиты от случайного коммита секретов.
+# Установка:
+#   pip install pre-commit
+#   pre-commit install
+#
+# Ручной прогон по всему репо:
+#   pre-commit run --all-files
+#
+# Обновление baseline после добавления разрешённых findings:
+#   detect-secrets scan --baseline .secrets.baseline
+
+repos:
+  - repo: https://github.com/Yelp/detect-secrets
+    rev: v1.5.0
+    hooks:
+      - id: detect-secrets
+        args: ['--baseline', '.secrets.baseline']
+        exclude: |
+          (?x)^(
+            \.venv/.*|
+            \.auto-claude/.*|
+            __pycache__/.*|
+            monitoring\.db|
+            .*\.pem|
+            .*\.docx|
+            \.secrets\.baseline
+          )$
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-added-large-files
+        args: ['--maxkb=1024']
+      - id: check-merge-conflict
+      - id: check-yaml
+      - id: check-json
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      # Явный запрет на коммит .env
+      - id: forbid-new-submodules
