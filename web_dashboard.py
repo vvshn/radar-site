@@ -15,8 +15,7 @@ import secrets
 import threading
 import time
 from datetime import datetime, timedelta, timezone
-from io import BytesIO
-from typing import List, Optional
+from typing import Optional
 
 # radar.state должен импортироваться ДО matplotlib.figure: внутри state
 # вызывается matplotlib.use("Agg"), который обязан отработать раньше, чем
@@ -24,11 +23,15 @@ from typing import List, Optional
 # /pwa/icon рендерятся из разных HTTP-потоков).
 from radar import state
 from radar import security as _security
+from radar import csp as _csp
+from radar import pwa as _pwa
+from radar import report as _report
+from radar.report import _predict_rul  # используется в /api/data
 from radar.state import (
     _DUMMY_HASH,
-    _REPORTLAB,
-    # _login_attempts / _login_lock — реэкспорт для tests/conftest.py и
-    # tests/test_security.py (они импортируют их через web_dashboard).
+    # Реэкспорт для тестов (tests/conftest.py, tests/test_security.py,
+    # tests/test_web.py импортируют эти имена через web_dashboard).
+    _REPORTLAB,       # noqa: F401
     _login_attempts,  # noqa: F401
     _login_lock,      # noqa: F401
     _lock,
@@ -46,8 +49,6 @@ from radar.state import (
     _HISTORY_INSERT_SQL,
     _EVENT_INSERT_SQL,
     _AUDIT_INSERT_SQL,
-    _pwa_icon_cache,
-    _pwa_icon_lock,
 )
 # Единственный источник правды для auth-хелперов и декораторов — radar.auth.
 # Реэкспорт: тесты импортируют _safe_next_url, login_required и т.п. из
@@ -68,13 +69,8 @@ from radar.auth import (  # noqa: F401  (реэкспорт для тестов/
     requires_permission,
 )
 
-from matplotlib.figure import Figure
-from matplotlib.backends.backend_agg import FigureCanvasAgg
-from matplotlib.patches import Circle
-import numpy as np
-
 from flask import (Flask, Response, jsonify, redirect, render_template,
-                   request, send_file, session, stream_with_context, url_for)
+                   request, session, stream_with_context, url_for)
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_wtf.csrf import CSRFProtect
@@ -86,22 +82,9 @@ from data_simulator import PumpSimulator
 from monitoring_system import MonitoringRecord, MonitoringSystem
 from telegram_bot import TelegramBot, make_alert_callback
 from database import get_db, q, init_schema, close_pool
-from push_manager import (
-    get_public_key as get_vapid_public_key,
-    save_subscription,
-    send_push_to_all,
-)
+from push_manager import send_push_to_all
 
 import config as cfg
-
-if _REPORTLAB:
-    from reportlab.lib import colors
-    from reportlab.lib.styles import ParagraphStyle
-    from reportlab.lib.units import inch
-    from reportlab.pdfbase import pdfmetrics
-    from reportlab.pdfbase.ttfonts import TTFont
-    from reportlab.platypus import (Image, Paragraph, SimpleDocTemplate,
-                                    Spacer, Table, TableStyle)
 
 logger = logging.getLogger(__name__)
 
@@ -181,6 +164,12 @@ app.config.update(
 # Security headers (X-Content-Type-Options, X-Frame-Options, CSP, HSTS, ...)
 # регистрируются как @app.after_request в radar.security.
 _security.register(app)
+# /api/csp-report — приём отчётов о нарушениях CSP от браузера.
+_csp.register(app, csrf, limiter)
+# PWA: /sw.js, /pwa/icon/<size>, /api/push/key, /api/push/subscribe.
+_pwa.register(app, limiter)
+# /report — генерация PDF-отчёта.
+_report.register(app, limiter)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Auth: helpers/decorators — в radar.auth. Здесь остался только _verify_user:
@@ -209,37 +198,9 @@ def _verify_user(username: str, password: str) -> Optional[dict]:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# PDF font (_FONT_AVAILABLE — в radar.state, мутируется через state._FONT_AVAILABLE)
+# PDF report — _ensure_font/_predict_rul/_utcnow и роут /report в radar.report.
+# _predict_rul также используется /api/data (см. импорт выше).
 # ─────────────────────────────────────────────────────────────────────────────
-def _ensure_font() -> bool:
-    if state._FONT_AVAILABLE is not None:
-        return state._FONT_AVAILABLE
-    if not _REPORTLAB:
-        state._FONT_AVAILABLE = False
-        return False
-    try:
-        import matplotlib as mpl
-        mpl_font = os.path.join(mpl.get_data_path(), "fonts", "ttf", "DejaVuSans.ttf")
-        if os.path.exists(mpl_font):
-            pdfmetrics.registerFont(TTFont("DejaVu", mpl_font))
-            state._FONT_AVAILABLE = True
-            return True
-    except Exception:
-        pass
-    for path in [
-        os.path.join(cfg.PROJECT_DIR, "DejaVuSans.ttf"),
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/dejavu/DejaVuSans.ttf",
-    ]:
-        if os.path.exists(path):
-            try:
-                pdfmetrics.registerFont(TTFont("DejaVu", path))
-                state._FONT_AVAILABLE = True
-                return True
-            except Exception:
-                continue
-    state._FONT_AVAILABLE = False
-    return False
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -585,36 +546,6 @@ def shutdown() -> None:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Helpers
-# ─────────────────────────────────────────────────────────────────────────────
-def _predict_rul(health_values: List[float]) -> dict:
-    """
-    Прогноз остаточного ресурса по сглаженной серии health.
-
-    Возвращает структуру со status:
-        ok            — есть прогноз (hours указано)
-        insufficient  — мало точек
-        stable        — деградации нет (slope ≥ 0)
-    """
-    n = len(health_values)
-    if n < 10:
-        return {"status": "insufficient", "hours": None, "label": "Недостаточно данных"}
-    x_mean = (n - 1) / 2
-    y_mean = sum(health_values) / n
-    num = sum((i - x_mean) * (y - y_mean) for i, y in enumerate(health_values))
-    den = sum((i - x_mean) ** 2 for i in range(n))
-    if den == 0 or num >= 0:
-        return {"status": "stable", "hours": None, "label": "Износ не наблюдается"}
-    slope_per_step = num / den   # health/шаг
-    if health_values[-1] <= 0:
-        return {"status": "ok", "hours": 0.0, "label": "≈ 0 ч"}
-    steps_to_zero = -health_values[-1] / slope_per_step
-    # шаг данных в _history = 1 секунда (DB_WRITE_INTERVAL не влияет на in-memory)
-    hours = round(steps_to_zero / 3600.0, 2)
-    return {"status": "ok", "hours": hours, "label": f"≈ {hours} ч"}
-
-
-# ─────────────────────────────────────────────────────────────────────────────
 # Routes — Auth
 # ─────────────────────────────────────────────────────────────────────────────
 @app.route("/login", methods=["GET", "POST"])
@@ -840,81 +771,6 @@ def api_audit():
         return jsonify({"error": "Ошибка"}), 500
 
 
-@app.route("/report")
-@requires_permission("report")
-@limiter.limit("5 per minute")
-def report():
-    if not _REPORTLAB:
-        return jsonify({"error": "reportlab не установлен"}), 500
-    _ensure_font()
-    font_name = "DejaVu" if state._FONT_AVAILABLE else "Helvetica"
-    with _lock:
-        snapshot = list(_history)
-    buf = BytesIO()
-    doc = SimpleDocTemplate(buf, topMargin=0.5 * inch, bottomMargin=0.5 * inch)
-    s  = ParagraphStyle("body", fontName=font_name, fontSize=11, leading=16)
-    sh = ParagraphStyle("head", fontName=font_name, fontSize=14, leading=20, spaceAfter=6)
-    def p(text, style=s):
-        return Paragraph(str(text), style)
-    elements = [
-        p("Отчёт системы мониторинга РАДАР", sh),
-        p(f"Сформирован: {_utcnow().strftime('%d.%m.%Y %H:%M:%S')} "
-          f"| {session.get('name', '—')} ({session.get('role', '—')})"),
-        Spacer(1, 12),
-    ]
-    if snapshot:
-        last = snapshot[-1]
-        hl   = [r[6] for r in snapshot]
-        tbl = Table([
-            [p("Параметр"), p("Значение")],
-            [p("Индекс состояния"), p(f"{last[6]:.1f} / 100")],
-            [p("Статус"), p(last[7])],
-            [p("Прогноз ресурса"), p(_predict_rul(hl)["label"])],
-            [p("Вибрация (мм/с)"), p(f"{last[1]:.3f}")],
-            [p("Температура (°C)"), p(f"{last[2]:.1f}")],
-            [p("Давл. нагн. (бар/МПа)"), p(f"{last[3]:.2f} / {last[3]/10:.3f}")],
-            [p("Давл. всас. (бар/МПа)"), p(f"{last[4]:.2f} / {last[4]/10:.3f}")],
-            [p("Ток (А)"), p(f"{last[5]:.2f}")],
-        ], colWidths=[3.5*inch, 2.5*inch])
-        tbl.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
-            ("TEXTCOLOR",  (0, 0), (-1, 0), colors.HexColor("#00f5ff")),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#f1f5f9"), colors.white]),
-            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
-            ("TOPPADDING", (0, 0), (-1, -1), 7),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-            ("LEFTPADDING", (0, 0), (-1, -1), 10),
-        ]))
-        elements += [tbl, Spacer(1, 18)]
-        fig = Figure(figsize=(11, 6))
-        FigureCanvasAgg(fig)  # привязка backend — без pyplot
-        axes = fig.subplots(2, 2)
-        for ax, (idx, label, color) in zip(axes.flatten(), [
-            (1, "Вибрация (мм/с)", "#ef4444"), (2, "Температура (°C)", "#f97316"),
-            (3, "Давл.нагн. (бар)", "#3b82f6"), (4, "Давл.всас. (бар)", "#10b981"),
-        ]):
-            ax.plot([r[idx] for r in snapshot], color=color, linewidth=1.3)
-            ax.set_title(label, fontsize=9, fontweight="bold")
-            ax.grid(alpha=0.25)
-            ax.spines["top"].set_visible(False)
-            ax.spines["right"].set_visible(False)
-        fig.suptitle("Динамика параметров", fontsize=11, fontweight="bold", y=1.01)
-        fig.tight_layout()
-        img_buf = BytesIO()
-        # fig.savefig на Figure, созданном без pyplot, потокобезопасен и
-        # поддерживает все kwargs (bbox_inches, facecolor, dpi). Явный canvas
-        # привязывает backend и удерживает reference до конца метода.
-        fig.savefig(img_buf, format="png", bbox_inches="tight",
-                    facecolor="white", dpi=130)
-        img_buf.seek(0)
-        elements.append(Image(img_buf, width=7*inch, height=4*inch))
-    doc.build(elements)
-    buf.seek(0)
-    return send_file(buf, as_attachment=True,
-                     download_name=f"radar_report_{_utcnow().strftime('%Y%m%d_%H%M%S')}.pdf",
-                     mimetype="application/pdf")
-
-
 @app.route("/test_alert", methods=["POST"])
 @requires_permission("test_alert")
 @limiter.limit("3 per minute")
@@ -925,144 +781,11 @@ def test_alert():
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# PWA routes
+# PWA и Push — /sw.js, /pwa/icon, /api/push/* вынесены в radar.pwa,
+# регистрируются через _pwa.register(app, limiter).
+# CSP violation reporting — /api/csp-report в radar.csp, регистрируется через
+# _csp.register(app, csrf, limiter).
 # ─────────────────────────────────────────────────────────────────────────────
-@app.route("/sw.js")
-@limiter.exempt
-def service_worker():
-    return app.send_static_file("sw.js"), 200, {
-        "Content-Type": "application/javascript",
-        "Service-Worker-Allowed": "/", "Cache-Control": "no-cache",
-    }
-
-
-def _render_pwa_icon(size: int) -> bytes:
-    fig_s = size / 100
-    fig = Figure(figsize=(fig_s, fig_s), dpi=100)
-    FigureCanvasAgg(fig)  # привязка backend — без pyplot
-    ax = fig.subplots()
-    ax.set_xlim(0, 1); ax.set_ylim(0, 1); ax.set_aspect("equal"); ax.axis("off")
-    fig.patch.set_facecolor("#0f172a")
-    for r in [0.4, 0.3, 0.2]:
-        ax.add_patch(Circle((0.5, 0.5), r, fill=False, color="#06b6d4",
-                            linewidth=max(1, size/100), alpha=0.4))
-    ax.plot(0.5, 0.5, "o", color="#06b6d4", markersize=max(3, size/25))
-    angle = np.pi / 4
-    ax.plot([0.5, 0.5 + 0.38*np.cos(angle)], [0.5, 0.5 + 0.38*np.sin(angle)],
-            color="#3b82f6", linewidth=max(1, size/80), alpha=0.8)
-    icon_buf = BytesIO()
-    fig.savefig(icon_buf, format="png", bbox_inches="tight", pad_inches=0,
-                facecolor="#0f172a", dpi=100)
-    return icon_buf.getvalue()
-
-
-@app.route("/pwa/icon/<int:size>")
-@limiter.exempt
-def pwa_icon(size):
-    size = max(32, min(size, 1024))
-    # matplotlib-рендер занимает ~80мс на иконку. Браузеры запрашивают иконки
-    # на каждом старте PWA — кешируем результат в памяти процесса.
-    with _pwa_icon_lock:
-        png = _pwa_icon_cache.get(size)
-    if png is None:
-        png = _render_pwa_icon(size)
-        with _pwa_icon_lock:
-            _pwa_icon_cache[size] = png
-    return send_file(BytesIO(png), mimetype="image/png", max_age=86400)
-
-
-@app.route("/api/push/key")
-@login_required
-def push_public_key():
-    try:
-        return jsonify({"public_key": get_vapid_public_key()})
-    except Exception as e:
-        return jsonify({"public_key": None, "error": str(e)}), 500
-
-
-@app.route("/api/push/subscribe", methods=["POST"])
-@login_required
-@limiter.limit("10 per minute")
-def push_subscribe():
-    data = request.get_json(silent=True)
-    if not data:
-        return jsonify({"error": "Нет данных"}), 400
-    if save_subscription(data, username=session.get("username", "")):
-        return jsonify({"status": "subscribed"})
-    return jsonify({"error": "Неверный формат"}), 400
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# CSP violation reporting
-# ─────────────────────────────────────────────────────────────────────────────
-# Максимальный размер CSP-отчёта: защита от DoS через гигантские тела.
-# Реальные отчёты укладываются в ~1KB, 8KB с большим запасом.
-_CSP_REPORT_MAX_BYTES = 8192
-
-
-def _log_csp_report(report: dict) -> None:
-    """Логирует один CSP-violation. Все значения усекаются, чтобы
-    злонамеренный клиент не мог забить диск через длинные поля."""
-    def _s(v, n: int = 200) -> str:
-        return str(v)[:n] if v is not None else ""
-    # Legacy (application/csp-report) и Reporting API (reports+json)
-    # используют разные имена полей — проверяем оба.
-    logger.warning(
-        "[csp-violation] uri=%s directive=%s blocked=%s source=%s line=%s ua=%s",
-        _s(report.get("document-uri") or report.get("documentURL")),
-        _s(report.get("violated-directive") or report.get("effectiveDirective")),
-        _s(report.get("blocked-uri")   or report.get("blockedURL")),
-        _s(report.get("source-file")   or report.get("sourceFile")),
-        _s(report.get("line-number")   or report.get("lineNumber"), 20),
-        _s(request.headers.get("User-Agent", ""), 120),
-    )
-
-
-@app.route("/api/csp-report", methods=["POST"])
-@csrf.exempt
-@limiter.limit("120 per minute")
-def csp_report():
-    """
-    Приём отчётов о нарушениях Content-Security-Policy.
-
-    Вызывается браузером автоматически при срабатывании CSP, поэтому:
-      * login НЕ требуется (у браузера нет session cookie в этом запросе
-        при некоторых типах нарушений);
-      * CSRF-проверка отключена (отчёт не инициирован пользователем);
-      * лимит 120/мин — одна страница может сгенерировать несколько отчётов,
-        но больший поток — почти наверняка DoS/флуд, который нужно отсечь.
-    """
-    # Ранний отказ для слишком больших тел (до парсинга).
-    cl = request.content_length or 0
-    if cl > _CSP_REPORT_MAX_BYTES:
-        return "", 413
-
-    data = request.get_json(force=True, silent=True)
-    if data is None:
-        return "", 400
-
-    # Legacy: {"csp-report": {...}}
-    # Reporting API: [{"type": "csp-violation", "body": {...}}, ...]
-    reports: List[dict] = []
-    if isinstance(data, list):
-        for item in data:
-            if isinstance(item, dict):
-                body = item.get("body") if isinstance(item.get("body"), dict) else item
-                reports.append(body)
-    elif isinstance(data, dict):
-        if isinstance(data.get("csp-report"), dict):
-            reports.append(data["csp-report"])
-        else:
-            reports.append(data)
-
-    if not reports:
-        return "", 400
-
-    for r in reports:
-        if isinstance(r, dict):
-            _log_csp_report(r)
-
-    return "", 204
 
 
 # ─────────────────────────────────────────────────────────────────────────────
