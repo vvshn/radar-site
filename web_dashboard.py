@@ -1,6 +1,10 @@
 """
 web_dashboard.py — Flask веб-дашборд РАДАР.
 SSE + PWA + Push + PostgreSQL/SQLite.
+
+Module-level state перенесён в radar.state (PR1 рефакторинга). Здесь
+остаются только фабричная сборка Flask-приложения, роуты, фоновые потоки
+и публичный API (app, init_app, shutdown) — пока миграция не завершена.
 """
 
 import json
@@ -10,19 +14,60 @@ import queue
 import secrets
 import threading
 import time
-from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
-from functools import wraps
 from io import BytesIO
-from typing import Dict, List, Optional, Tuple
-from urllib.parse import urlparse
+from typing import List, Optional
 
-import matplotlib
-matplotlib.use("Agg")
-# Используем объектно-ориентированный API matplotlib (Figure + FigureCanvasAgg),
-# а не pyplot: pyplot хранит глобальный реестр фигур и не потокобезопасен.
-# В Flask-приложении /report и /pwa/icon рендерятся из разных HTTP-потоков
-# одновременно, что с pyplot приводит к коррумпированным PNG и утечкам figure.
+# radar.state должен импортироваться ДО matplotlib.figure: внутри state
+# вызывается matplotlib.use("Agg"), который обязан отработать раньше, чем
+# будет создан первый Figure (pyplot не потокобезопасен — /report и
+# /pwa/icon рендерятся из разных HTTP-потоков).
+from radar import state
+from radar import security as _security
+from radar.state import (
+    _DUMMY_HASH,
+    _REPORTLAB,
+    # _login_attempts / _login_lock — реэкспорт для tests/conftest.py и
+    # tests/test_security.py (они импортируют их через web_dashboard).
+    _login_attempts,  # noqa: F401
+    _login_lock,      # noqa: F401
+    _lock,
+    _history,
+    _sse_lock,
+    _sse_queues,
+    _sse_ip_map,
+    _stop_event,
+    _session_start,
+    _alert_counts,
+    _alert_counts_lock,
+    _init_lock,
+    _worker_threads,
+    _db_write_queue,
+    _HISTORY_INSERT_SQL,
+    _EVENT_INSERT_SQL,
+    _AUDIT_INSERT_SQL,
+    _pwa_icon_cache,
+    _pwa_icon_lock,
+)
+# Единственный источник правды для auth-хелперов и декораторов — radar.auth.
+# Реэкспорт: тесты импортируют _safe_next_url, login_required и т.п. из
+# web_dashboard (см. tests/test_basic.py, tests/conftest.py), поэтому имена
+# должны остаться доступными как атрибуты этого модуля.
+from radar.auth import (  # noqa: F401  (реэкспорт для тестов/совместимости)
+    _clear_attempts,
+    _get_client_ip,
+    _has_permission,
+    _is_locked_out,
+    _load_users,
+    _purge_login_attempts,
+    _record_failed_attempt,
+    _restore_login_attempts,
+    _safe_next_url,
+    _save_users,
+    login_required,
+    requires_permission,
+)
+
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.patches import Circle
@@ -49,8 +94,7 @@ from push_manager import (
 
 import config as cfg
 
-
-try:
+if _REPORTLAB:
     from reportlab.lib import colors
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import inch
@@ -58,9 +102,6 @@ try:
     from reportlab.pdfbase.ttfonts import TTFont
     from reportlab.platypus import (Image, Paragraph, SimpleDocTemplate,
                                     Spacer, Table, TableStyle)
-    _REPORTLAB = True
-except ImportError:
-    _REPORTLAB = False
 
 logger = logging.getLogger(__name__)
 
@@ -137,148 +178,18 @@ app.config.update(
     WTF_CSRF_TIME_LIMIT=3600,
 )
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Brute-force protection
-# ─────────────────────────────────────────────────────────────────────────────
-_login_attempts: Dict[str, list] = defaultdict(list)
-_login_lock = threading.Lock()
-
-
-def _is_locked_out(ip: str) -> Tuple[bool, int]:
-    with _login_lock:
-        attempts = _login_attempts[ip]
-        now = time.time()
-        attempts[:] = [t for t in attempts if now - t < cfg.LOCKOUT_SECONDS]
-        if len(attempts) >= cfg.MAX_LOGIN_ATTEMPTS:
-            return True, max(int(cfg.LOCKOUT_SECONDS - (now - attempts[0])), 0)
-        return False, 0
-
-
-def _record_failed_attempt(ip: str) -> None:
-    with _login_lock:
-        _login_attempts[ip].append(time.time())
-
-
-def _clear_attempts(ip: str) -> None:
-    with _login_lock:
-        _login_attempts.pop(ip, None)
-
-
-def _purge_login_attempts() -> None:
-    """Очистка устаревших записей брутфорс-защиты (защита от memory-leak)."""
-    cutoff = time.time() - cfg.LOCKOUT_SECONDS
-    with _login_lock:
-        for ip in list(_login_attempts.keys()):
-            _login_attempts[ip] = [t for t in _login_attempts[ip] if t > cutoff]
-
-
-def _restore_login_attempts() -> None:
-    """Восстанавливает блокировки IP из audit_log после перезапуска.
-
-    Парсит строковый ts (формат '%d.%m.%Y %H:%M:%S' UTC) и загружает
-    неудачные попытки за последний LOCKOUT_SECONDS в _login_attempts,
-    чтобы атакующий не мог обойти защиту перезапуском сервиса.
-    """
-    try:
-        with get_db() as cur:
-            cur.execute(
-                "SELECT ts, ip FROM audit_log WHERE success = 0 "
-                "ORDER BY id DESC LIMIT 500"
-            )
-            rows = cur.fetchall()
-    except Exception:
-        logger.warning("[brute-force] Не удалось восстановить блокировки", exc_info=True)
-        return
-
-    now = time.time()
-    cutoff = now - cfg.LOCKOUT_SECONDS
-    restored = 0
-
-    with _login_lock:
-        for row in rows:
-            ts_str = row["ts"]
-            ip = row["ip"]
-            try:
-                dt = datetime.strptime(ts_str, "%d.%m.%Y %H:%M:%S").replace(
-                    tzinfo=timezone.utc
-                )
-                ts_epoch = dt.timestamp()
-            except (ValueError, TypeError):
-                continue
-            if ts_epoch < cutoff:
-                continue
-            _login_attempts[ip].append(ts_epoch)
-            restored += 1
-
-    if restored > 0:
-        logger.info("[brute-force] Восстановлено %d записей из audit_log", restored)
-
+# Security headers (X-Content-Type-Options, X-Frame-Options, CSP, HSTS, ...)
+# регистрируются как @app.after_request в radar.security.
+_security.register(app)
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Users
+# Auth: helpers/decorators — в radar.auth. Здесь остался только _verify_user:
+# тест timing-mitigation (tests/test_security.py::TestTimingMitigation)
+# monkeypatch'ит `web_dashboard.verify_password` и ожидает, что _verify_user
+# разрешит имя через глобалы этого модуля. Перенос в radar.auth сломал бы
+# тест без правки — делать это будем отдельным PR вместе с заменой роутов
+# на Blueprint.
 # ─────────────────────────────────────────────────────────────────────────────
-ROLE_PERMISSIONS = {
-    "admin":    {"dashboard", "stream", "report", "test_alert", "audit_log"},
-    "engineer": {"dashboard", "stream", "report", "audit_log"},
-    "operator": {"dashboard", "stream"},
-}
-_users_lock = threading.Lock()
-
-
-def _load_users() -> dict:
-    """
-    Загружает users.json. НЕ создаёт пользователей по умолчанию — это
-    исключительно ответственность init_users.py (запускается администратором
-    при первоначальной настройке). Иначе при потерянном файле приложение
-    молча восстановит дефолтные пароли, что является security incident.
-    """
-    with _users_lock:
-        try:
-            with open(cfg.USERS_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except FileNotFoundError:
-            logger.error(
-                "users.json не найден по пути %s. "
-                "Запустите `python init_users.py` для инициализации.",
-                cfg.USERS_FILE,
-            )
-            return {}
-        except (json.JSONDecodeError, OSError):
-            logger.exception("Ошибка чтения users.json")
-            return {}
-
-
-def _save_users(users: dict) -> None:
-    """
-    Атомарная запись users.json: пишем во временный файл и переименовываем.
-    Это защищает от потери файла при сбое в середине записи и от
-    одновременного чтения частично записанных данных другим потоком.
-    """
-    with _users_lock:
-        tmp_path = cfg.USERS_FILE + ".tmp"
-        try:
-            with open(tmp_path, "w", encoding="utf-8") as f:
-                json.dump(users, f, ensure_ascii=False, indent=2)
-                f.flush()
-                os.fsync(f.fileno())
-            try:
-                os.chmod(tmp_path, 0o600)
-            except OSError:
-                pass
-            os.replace(tmp_path, cfg.USERS_FILE)
-        except OSError:
-            logger.exception("Не удалось сохранить users.json")
-            try:
-                os.remove(tmp_path)
-            except OSError:
-                pass
-            raise
-
-
-# Константный bcrypt-хэш для защиты от timing-атак при несуществующем юзере
-_DUMMY_HASH = hash_password("dummy-password")
-
-
 def _verify_user(username: str, password: str) -> Optional[dict]:
     users = _load_users()
     user = users.get(username)
@@ -297,119 +208,21 @@ def _verify_user(username: str, password: str) -> Optional[dict]:
     }
 
 
-def _has_permission(perm: str) -> bool:
-    return perm in ROLE_PERMISSIONS.get(session.get("role", ""), set())
-
-
-def _safe_next_url(u: str) -> str:
-    if not u:
-        return "/"
-    p = urlparse(u)
-    if p.netloc or p.scheme or not u.startswith("/"):
-        return "/"
-    return u
-
-
-def _get_client_ip() -> str:
-    # ProxyFix уже подменил remote_addr на корректный, если TRUST_PROXY включён
-    return request.remote_addr or "unknown"
-
-
 # ─────────────────────────────────────────────────────────────────────────────
-# Auth decorators
+# PDF font (_FONT_AVAILABLE — в radar.state, мутируется через state._FONT_AVAILABLE)
 # ─────────────────────────────────────────────────────────────────────────────
-def login_required(f):
-    @wraps(f)
-    def decorated(*args, **kwargs):
-        if not session.get("logged_in"):
-            return redirect(url_for("login", next=request.path))
-        if time.time() - session.get("last_active", 0) > cfg.SESSION_TIMEOUT:
-            session.clear()
-            return redirect(url_for("login", reason="timeout"))
-        if session.get("must_change_password") and request.endpoint != "change_password":
-            return redirect(url_for("change_password"))
-        session["last_active"] = time.time()
-        session.permanent = True
-        return f(*args, **kwargs)
-    return decorated
-
-
-def requires_permission(permission: str):
-    def decorator(f):
-        @wraps(f)
-        @login_required
-        def decorated(*args, **kwargs):
-            if not _has_permission(permission):
-                return render_template("403.html"), 403
-            return f(*args, **kwargs)
-        return decorated
-    return decorator
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Security headers
-# ─────────────────────────────────────────────────────────────────────────────
-@app.after_request
-def add_security_headers(response):
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-Frame-Options"] = "DENY"
-    # X-XSS-Protection: 0 — явно отключаем встроенный XSS-аудитор браузера.
-    # Заголовок устарел; в Chrome <78 и некоторых старых браузерах "1; mode=block"
-    # вводил уязвимости (XS-Leaks, bypass) вместо защиты. Современные браузеры
-    # его игнорируют. Явный "0" предпочтительнее удаления: пресекает возможный
-    # дефолтный XSS-аудитор в legacy-браузерах. От XSS защищает CSP выше.
-    response.headers["X-XSS-Protection"] = "0"
-    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    # CSP без unsafe-inline ни для script-src, ни для style-src.
-    # Все стили — в /static/*.css, весь JS — в /static/*.js. Inline `style=""`
-    # атрибутов и `<style>` блоков в шаблонах больше нет (см. login.html,
-    # index.html, 403.html). Chart.js самохостится из /static/vendor/ — внешних
-    # CDN нет, что убирает supply-chain поверхность и позволяет PWA работать
-    # офлайн. Результат — XSS-вектор через <style>/inline-on* полностью закрыт.
-    response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; "
-        "script-src 'self'; "
-        "style-src 'self'; "
-        "connect-src 'self'; "
-        "img-src 'self' data:; "
-        "font-src 'self'; "
-        "frame-ancestors 'none'; "
-        "base-uri 'self'; "
-        "form-action 'self'; "
-        # Отчёты о нарушениях CSP в /api/csp-report.
-        # report-uri — legacy (широкая совместимость), report-to — Reporting API.
-        "report-uri /api/csp-report; "
-        "report-to csp-endpoint"
-    )
-    # Report-To определяет group для report-to/Reporting-Endpoints
-    response.headers["Report-To"] = (
-        '{"group":"csp-endpoint","max_age":10886400,'
-        '"endpoints":[{"url":"/api/csp-report"}]}'
-    )
-    if app.config.get("SESSION_COOKIE_SECURE"):
-        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-    return response
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# PDF font
-# ─────────────────────────────────────────────────────────────────────────────
-_FONT_AVAILABLE = None
-
-
 def _ensure_font() -> bool:
-    global _FONT_AVAILABLE
-    if _FONT_AVAILABLE is not None:
-        return _FONT_AVAILABLE
+    if state._FONT_AVAILABLE is not None:
+        return state._FONT_AVAILABLE
     if not _REPORTLAB:
-        _FONT_AVAILABLE = False
+        state._FONT_AVAILABLE = False
         return False
     try:
         import matplotlib as mpl
         mpl_font = os.path.join(mpl.get_data_path(), "fonts", "ttf", "DejaVuSans.ttf")
         if os.path.exists(mpl_font):
             pdfmetrics.registerFont(TTFont("DejaVu", mpl_font))
-            _FONT_AVAILABLE = True
+            state._FONT_AVAILABLE = True
             return True
     except Exception:
         pass
@@ -421,38 +234,20 @@ def _ensure_font() -> bool:
         if os.path.exists(path):
             try:
                 pdfmetrics.registerFont(TTFont("DejaVu", path))
-                _FONT_AVAILABLE = True
+                state._FONT_AVAILABLE = True
                 return True
             except Exception:
                 continue
-    _FONT_AVAILABLE = False
+    state._FONT_AVAILABLE = False
     return False
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Shared state
+# Shared state — перенесён целиком в radar.state.
+# _system / _simulator / _bot / _initialized / _db_write_dropped мутируются,
+# поэтому в теле модуля обращаемся через state._X (иначе from-import даёт
+# устаревшую ссылку).
 # ─────────────────────────────────────────────────────────────────────────────
-_lock       = threading.Lock()
-_history: deque = deque(maxlen=cfg.HISTORY_MAXLEN)
-_sse_lock   = threading.Lock()
-_sse_queues: List[queue.Queue] = []
-_sse_ip_map: Dict[str, List[queue.Queue]] = defaultdict(list)  # ip → очереди
-_system:    Optional[MonitoringSystem] = None
-_simulator: Optional[PumpSimulator]   = None
-_bot:       Optional[TelegramBot]     = None
-_stop_event = threading.Event()
-_session_start = time.time()
-_alert_counts  = {lvl.value: 0 for lvl in AlertLevel}
-_alert_counts_lock = threading.Lock()
-_initialized   = False
-_init_lock     = threading.Lock()
-_worker_threads: List[threading.Thread] = []
-# Асинхронная запись истории в БД: data_loop кладёт строки в очередь, отдельный
-# поток _db_writer() пишет их. При зависании PostgreSQL data_loop и SSE не
-# тормозят, события просто копятся в очереди (до 1000 штук ≈ 17 минут при
-# DB_WRITE_INTERVAL=1с). Переполнение — дропаем старейшее с WARNING.
-_db_write_queue: "queue.Queue[tuple]" = queue.Queue(maxsize=1000)
-_db_write_dropped = 0
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -507,11 +302,9 @@ def _cleanup_db() -> None:
 # Simulator init
 # ─────────────────────────────────────────────────────────────────────────────
 def _init_simulator(failure_mode: str = "bearing", degradation_rate: float = 0.0004) -> None:
-    global _simulator, _system, _bot
-
-    _simulator = PumpSimulator(failure_mode=failure_mode, degradation_rate=degradation_rate)
-    detector   = AnomalyDetector(window_size=cfg.WINDOW_SIZE)
-    _system    = MonitoringSystem(detector, alert_cooldown=cfg.ALERT_COOLDOWN)
+    state._simulator = PumpSimulator(failure_mode=failure_mode, degradation_rate=degradation_rate)
+    detector = AnomalyDetector(window_size=cfg.WINDOW_SIZE)
+    state._system = MonitoringSystem(detector, alert_cooldown=cfg.ALERT_COOLDOWN)
 
     def db_cb(record: MonitoringRecord) -> None:
         r, d = record.report, record.data
@@ -538,21 +331,21 @@ def _init_simulator(failure_mode: str = "bearing", degradation_rate: float = 0.0
 
             threading.Thread(target=_push_worker, daemon=True, name="PushSend").start()
 
-    _system.add_alert_callback(db_cb)
+    state._system.add_alert_callback(db_cb)
 
-    _bot = TelegramBot.from_env()
-    if _bot:
-        if _bot.allowed_chat_id:
-            _system.add_alert_callback(
-                make_alert_callback(_bot),
+    state._bot = TelegramBot.from_env()
+    if state._bot:
+        if state._bot.allowed_chat_id:
+            state._system.add_alert_callback(
+                make_alert_callback(state._bot),
                 levels=[AlertLevel.CRITICAL, AlertLevel.FAILURE],
             )
         _register_bot_commands()
-        _bot.start()
+        state._bot.start()
 
 
 def _register_bot_commands() -> None:
-    if not _bot:
+    if not state._bot:
         return
 
     def status_cb() -> str:
@@ -609,12 +402,12 @@ def _register_bot_commands() -> None:
 
     def reset_cb() -> str:
         from telegram_bot import md2_escape
-        if _system:
-            _system.detector.reset()
+        if state._system:
+            state._system.detector.reset()
             return md2_escape("\U0001f504 Детектор сброшен")
         return md2_escape("\u26a0\ufe0f Система не инициализирована")
 
-    _bot.register(status=status_cb, health=health_cb, events=events_cb, reset=reset_cb)
+    state._bot.register(status=status_cb, health=health_cb, events=events_cb, reset=reset_cb)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -660,18 +453,6 @@ def _broadcast(data: dict) -> None:
             logger.warning("[sse] удалено %d мёртвых очередей", len(dead))
 
 
-_HISTORY_INSERT_SQL = (
-    "INSERT INTO history(ts,time,vibration,temperature,pressure,"
-    "suction_pressure,current,health,status) VALUES (?,?,?,?,?,?,?,?,?)"
-)
-_EVENT_INSERT_SQL = (
-    "INSERT INTO events(time, type, message, ts) VALUES (?,?,?,?)"
-)
-_AUDIT_INSERT_SQL = (
-    "INSERT INTO audit_log(ts, username, ip, success, reason) VALUES (?,?,?,?,?)"
-)
-
-
 def _db_writer() -> None:
     """Фоновый writer: пишет history/events/audit строки из очереди в БД.
 
@@ -701,7 +482,6 @@ def _enqueue_db_write(sql: str, params: tuple, kind: str) -> None:
     вместо прямого execute — чтобы не блокироваться при недоступной БД.
     Переполнение логируется раз в 100 дропов на каждый вид записи.
     """
-    global _db_write_dropped
     try:
         _db_write_queue.put_nowait((sql, params))
     except queue.Full:
@@ -710,24 +490,23 @@ def _enqueue_db_write(sql: str, params: tuple, kind: str) -> None:
             _db_write_queue.put_nowait((sql, params))
         except (queue.Empty, queue.Full):
             pass
-        _db_write_dropped += 1
-        if _db_write_dropped % 100 == 1:
+        state._db_write_dropped += 1
+        if state._db_write_dropped % 100 == 1:
             logger.warning(
                 "[%s] очередь записи переполнена, дропнуто всего %d",
-                kind, _db_write_dropped,
+                kind, state._db_write_dropped,
             )
 
 
 def _data_loop() -> None:
-    global _db_write_dropped
     db_counter = 0
     while not _stop_event.is_set():
         try:
-            if _simulator is None or _system is None:
+            if state._simulator is None or state._system is None:
                 _stop_event.wait(0.5)
                 continue
-            data   = _simulator.generate()
-            record = _system.process(data)
+            data   = state._simulator.generate()
+            record = state._system.process(data)
             r      = record.report
             now    = _utcnow().strftime("%H:%M:%S")
             row = (
@@ -744,7 +523,7 @@ def _data_loop() -> None:
                 "suction_pressure": data["suction_pressure"], "current": data["current"],
                 "health": r.health, "status": r.alert_level.value,
                 "if_score": r.if_score, "prediction_hours": r.prediction_hours,
-                "degradation": _simulator.degradation_level, "z_scores": r.z_scores,
+                "degradation": state._simulator.degradation_level, "z_scores": r.z_scores,
             })
             db_counter += 1
             if db_counter % cfg.DB_WRITE_INTERVAL == 0:
@@ -768,9 +547,8 @@ def _data_loop() -> None:
 # ─────────────────────────────────────────────────────────────────────────────
 def init_app(failure_mode: str = "bearing", degradation_rate: float = 0.0004,
              http_mode: bool = False) -> None:
-    global _initialized
     with _init_lock:
-        if _initialized:
+        if state._initialized:
             return
         app.config["SESSION_COOKIE_SECURE"] = not http_mode
         init_schema()                        # database.py — пул + таблицы
@@ -781,15 +559,15 @@ def init_app(failure_mode: str = "bearing", degradation_rate: float = 0.0004,
         t3 = threading.Thread(target=_db_writer, daemon=True, name="DBWriter")
         t1.start(); t2.start(); t3.start()
         _worker_threads.extend([t1, t2, t3])
-        _initialized = True
+        state._initialized = True
         logger.info("Приложение инициализировано (http_mode=%s)", http_mode)
 
 
 def shutdown() -> None:
     """Корректная остановка: сигнал → ожидание потоков → закрытие пула."""
     _stop_event.set()
-    if _bot:
-        _bot.stop()
+    if state._bot:
+        state._bot.stop()
     # Ждём завершения фоновых потоков, чтобы не закрыть пул, пока они держат соединение
     for t in _worker_threads:
         if t.is_alive():
@@ -1017,7 +795,7 @@ def api_data():
         "rul_status": rul["status"],
         "rul_hours": rul["hours"],
         "rul_label": rul["label"],
-        "degradation": _simulator.degradation_level if _simulator else 0,
+        "degradation": state._simulator.degradation_level if state._simulator else 0,
     })
 
 
@@ -1044,7 +822,7 @@ def api_stats():
     return jsonify({
         "uptime_seconds": int(time.time() - _session_start),
         "total_records": total_records, "alert_counts": counts_snapshot,
-        "bot_active": _bot is not None,
+        "bot_active": state._bot is not None,
     })
 
 
@@ -1069,7 +847,7 @@ def report():
     if not _REPORTLAB:
         return jsonify({"error": "reportlab не установлен"}), 500
     _ensure_font()
-    font_name = "DejaVu" if _FONT_AVAILABLE else "Helvetica"
+    font_name = "DejaVu" if state._FONT_AVAILABLE else "Helvetica"
     with _lock:
         snapshot = list(_history)
     buf = BytesIO()
@@ -1156,10 +934,6 @@ def service_worker():
         "Content-Type": "application/javascript",
         "Service-Worker-Allowed": "/", "Cache-Control": "no-cache",
     }
-
-
-_pwa_icon_cache: Dict[int, bytes] = {}
-_pwa_icon_lock = threading.Lock()
 
 
 def _render_pwa_icon(size: int) -> bytes:
