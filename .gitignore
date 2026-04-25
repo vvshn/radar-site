@@ -80,7 +80,12 @@ docker-compose.override.yml
 
 # ── Офисные документы (отчёты аудита, временные lock-файлы Word) ────────────
 *.docx
+*.pdf
 ~$*
+
+# ── Скрипты генерации аудит-отчётов (локальные артефакты, не для репо) ──────
+build_frontend_audit_docx.py
+generate_audit_report.py
 
 # Auto Claude data directory
 .auto-claude/
