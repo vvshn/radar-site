@@ -96,6 +96,90 @@
     });
   }
 
+  /**
+   * Конструктор Error со статусом ответа. Без него код теряется в
+   * err.message ("HTTP 429"), и нельзя ветвить по нему в .catch.
+   */
+  function httpError(status, retryAfter) {
+    const e = new Error('HTTP ' + status);
+    e.status = status;
+    if (retryAfter) e.retryAfter = retryAfter;
+    return e;
+  }
+
+  /**
+   * Классификация для UX: одно сообщение «Не удалось загрузить» маскирует
+   * совершенно разные ситуации. Инженер по эксплуатации без DevTools не
+   * отличит rate-limit (надо подождать) от падения сервера (надо смотреть
+   * логи) от пропавшей сети (надо проверить wifi). 401 здесь не появляется
+   * — apiFetch обрабатывает его редиректом до возврата response.
+   */
+  function classifyError(err) {
+    if (!err) return 'unknown';
+    if (err.name === 'AbortError') return 'abort';
+    if (typeof err.status === 'number') {
+      if (err.status === 403) return 'forbidden';
+      if (err.status === 429) return 'ratelimit';
+      if (err.status >= 500 && err.status < 600) return 'server';
+      if (err.status >= 400) return 'client';
+      return 'other';
+    }
+    // .status отсутствует → fetch() упал до получения ответа: DNS, CORS,
+    // обрыв TCP, offline. В Chrome это TypeError "Failed to fetch".
+    if (err.name === 'TypeError') return 'network';
+    return 'parse';   // !Array.isArray / isEvent fail и т.п.
+  }
+
+  // Сообщение для toast — короткое и универсальное; контекст добавляется
+  // в showApiError. retry-after для 429 подставляется отдельно.
+  const ERROR_TEXT = {
+    forbidden: 'нет доступа',
+    ratelimit: 'слишком частые запросы',
+    server:    'ошибка сервера',
+    client:    'отвергнуто сервером',
+    network:   'нет соединения',
+    parse:     'некорректный ответ',
+    unknown:   'неизвестная ошибка',
+  };
+  const ERROR_KIND = {
+    forbidden: 'err',
+    ratelimit: 'warn',
+    server:    'err',
+    client:    'err',
+    network:   'err',
+    parse:     'err',
+    unknown:   'err',
+  };
+  // Inline-плейсхолдер для области списка: чуть длиннее toast'а, потому что
+  // не пропадает по таймауту и должен подсказать пользователю следующий шаг.
+  const INLINE_ERROR = {
+    forbidden: 'Нет доступа к этому разделу',
+    ratelimit: 'Слишком частые запросы — повторим через 15 секунд',
+    server:    'Ошибка сервера — повторим автоматически',
+    client:    'Сервер отверг запрос',
+    network:   'Нет соединения — проверьте сеть',
+    parse:     'Сервер вернул некорректные данные',
+    unknown:   'Ошибка загрузки',
+  };
+
+  /**
+   * Универсальный обработчик ошибки API. action — короткая фраза в
+   * именительном падеже («События», «Журнал»), которая встанет первой
+   * в toast'е. Возвращает категорию, чтобы caller мог поставить
+   * соответствующий inline-плейсхолдер. AbortError проглатывается тихо.
+   */
+  function showApiError(err, action) {
+    const cat = classifyError(err);
+    if (cat === 'abort') return cat;
+    let tail = ERROR_TEXT[cat] || ERROR_TEXT.unknown;
+    if (cat === 'ratelimit' && err.retryAfter) {
+      tail = 'попробуйте через ' + err.retryAfter + ' с';
+    }
+    toast(action + ': ' + tail, ERROR_KIND[cat] || 'err');
+    log.warn(action, err);
+    return cat;
+  }
+
   // ── Theme toggle ──────────────────────────────────────────────────────────
 
   function getPreferredTheme() {
@@ -850,7 +934,7 @@
     }
     apiFetch('/api/events', { signal })
       .then(r => {
-        if (!r.ok) throw new Error('HTTP ' + r.status);
+        if (!r.ok) throw httpError(r.status, r.headers.get('Retry-After'));
         return r.json();
       })
       .then(events => {
@@ -862,9 +946,11 @@
         renderEvents(events);
       })
       .catch(err => {
-        if (err.name === 'AbortError') return;  // намеренная отмена, не UI-ошибка
-        log.warn('events:', err);
-        setEventsPlaceholder('events-error', 'Не удалось загрузить события');
+        const cat = showApiError(err, 'События');
+        if (cat === 'abort') return;
+        // Inline-плейсхолдер в самой области списка: пользователю видно,
+        // что именно с этим виджетом, без ожидания toast.
+        setEventsPlaceholder('events-error', INLINE_ERROR[cat] || INLINE_ERROR.unknown);
       });
   }
 
@@ -876,7 +962,7 @@
     setEventsPlaceholder('events-loading', 'Загрузка журнала…');
     apiFetch('/api/audit', { signal })
       .then(r => {
-        if (!r.ok) throw new Error('HTTP ' + r.status);
+        if (!r.ok) throw httpError(r.status, r.headers.get('Retry-After'));
         return r.json();
       })
       .then(rows => {
@@ -899,10 +985,9 @@
         if (!desktopMql.matches) activatePage('pageEvents');
       })
       .catch(err => {
-        if (err.name === 'AbortError') return;
-        log.warn('audit:', err);
-        setEventsPlaceholder('events-error', 'Ошибка загрузки журнала');
-        toast('Не удалось загрузить журнал', 'err');
+        const cat = showApiError(err, 'Журнал');
+        if (cat === 'abort') return;
+        setEventsPlaceholder('events-error', INLINE_ERROR[cat] || INLINE_ERROR.unknown);
       });
   }
 
@@ -935,12 +1020,15 @@
           method: 'POST',
           headers: { 'X-CSRFToken': getCSRF() },
         })
-          .then(r => r.json())
+          .then(r => {
+            if (!r.ok) throw httpError(r.status, r.headers.get('Retry-After'));
+            return r.json();
+          })
           .then(d => {
             toast(d.message || 'Тестовое оповещение отправлено', 'ok');
             fetchEvents();
           })
-          .catch(() => toast('Ошибка отправки тестового оповещения', 'err'))
+          .catch(err => showApiError(err, 'Тестовое оповещение'))
           .finally(() => {
             test.removeAttribute('aria-busy');
             test.disabled = false;
@@ -1065,6 +1153,7 @@
           return;
         }
         const resp = await apiFetch('/api/push/key');
+        if (!resp.ok) throw httpError(resp.status, resp.headers.get('Retry-After'));
         const data = await resp.json();
         if (!data.public_key) {
           toast('Push не настроен на сервере', 'err');
@@ -1083,13 +1172,12 @@
           },
           body: JSON.stringify(sub.toJSON()),
         });
-        if (!subResp.ok) throw new Error('subscribe failed');
+        if (!subResp.ok) throw httpError(subResp.status, subResp.headers.get('Retry-After'));
         toast('Push-уведомления включены', 'ok');
         const text = btnNotify.querySelector('.ab-text');
         if (text) text.textContent = 'Уведомления включены';
       } catch (err) {
-        log.warn('push:', err);
-        toast('Не удалось включить push: ' + err.message, 'err');
+        showApiError(err, 'Push-уведомления');
       } finally {
         btnNotify.removeAttribute('aria-busy');
         btnNotify.disabled = false;
