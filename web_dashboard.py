@@ -77,6 +77,7 @@ from radar.workers import log_audit, log_event
 
 from flask import (Flask, redirect, render_template,
                    request, session, url_for)
+from flask_compress import Compress
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_wtf.csrf import CSRFProtect
@@ -104,6 +105,12 @@ if os.getenv("FLASK_DEBUG"):
         "Werkzeug debugger небезопасен для production."
     )
 csrf = CSRFProtect(app)
+
+# gzip-сжатие текстовых ответов. Gunicorn сам не сжимает, обратного прокси
+# в docker-compose нет — без этого app.js (~48 КБ) и dashboard.css (~38 КБ)
+# уезжают сырыми. Default mimetypes покрывают html/js/css/json/svg, SSE
+# (text/event-stream) в список не входит и проходит без сжатия.
+Compress(app)
 
 # При работе за reverse proxy ProxyFix корректно подставляет remote_addr и
 # protocol из заголовков X-Forwarded-*. Без него ручной парсинг X-Forwarded-For
