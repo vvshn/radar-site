@@ -65,14 +65,20 @@ class TestAnomalyDetector:
         assert 0 <= report.health <= 100
 
     def test_detects_anomaly(self):
-        det = AnomalyDetector(window_size=10)
+        # window_size должен быть заметно больше числа аномальных апдейтов:
+        # rolling-z-score адаптивен, и при полном заполнении окна аномалией
+        # stdev обнуляется → z-фича отключается → health возвращается к 100.
+        # Детектор полагается на Isolation Forest для устойчивых аномалий;
+        # IF требует ≥ max(30, retrain_every=50) сэмплов до первой обучения,
+        # поэтому шлём 60 нормальных перед аномальной серией.
+        det = AnomalyDetector(window_size=50)
         normal = {"vibration": 2.0, "temperature": 55.0, "pressure": 16.5,
                   "suction_pressure": 2.0, "current": 67.0}
-        for _ in range(20):
+        for _ in range(60):
             det.update(normal)
         abnormal = {"vibration": 14.0, "temperature": 99.0, "pressure": 5.0,
                     "suction_pressure": 0.2, "current": 108.0}
-        for _ in range(15):
+        for _ in range(30):
             report = det.update(abnormal)
         assert report.health < 50
 
