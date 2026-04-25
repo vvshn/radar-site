@@ -223,7 +223,7 @@ def _register_bot_commands() -> None:
         from telegram_bot import md2_escape
         try:
             with get_db() as cur:
-                cur.execute("SELECT time, type, message FROM events ORDER BY id DESC LIMIT 5")
+                cur.execute(q("SELECT time, type, message FROM events ORDER BY id DESC LIMIT 5"))
                 rows = cur.fetchall()
             if not rows:
                 return md2_escape("\u2705 Событий нет")

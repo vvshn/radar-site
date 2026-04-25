@@ -182,7 +182,7 @@ def remove_subscription(endpoint: str) -> None:
 def get_all_subscriptions() -> List[dict]:
     try:
         with get_db() as cur:
-            cur.execute("SELECT endpoint, p256dh, auth FROM push_subscriptions")
+            cur.execute(q("SELECT endpoint, p256dh, auth FROM push_subscriptions"))
             rows = cur.fetchall()
         return [
             {"endpoint": r["endpoint"], "keys": {"p256dh": r["p256dh"], "auth": r["auth"]}}

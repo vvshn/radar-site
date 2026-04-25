@@ -6,6 +6,7 @@ DATABASE_URL = ""                                         → SQLite (разра
 """
 
 import logging
+import re
 import threading
 from contextlib import contextmanager
 
@@ -27,6 +28,24 @@ else:
 
 _pool = None                       # ThreadedConnectionPool для PG
 _pool_lock = threading.Lock()
+
+# SQLite: одно соединение на поток. sqlite3.connect() занимает 0.1-0.5 мс,
+# что ощутимо на высокочастотных /api/data и /stream. Переиспользуем.
+# check_same_thread=False задано на этапе connect, так что соединение
+# может читаться из других потоков, но мы всё равно выдаём по одному
+# на поток — это безопаснее и снимает contention на внутреннем локе SQLite.
+_tls = threading.local()
+
+
+def _get_sqlite_conn():
+    conn = getattr(_tls, "conn", None)
+    if conn is None:
+        import sqlite3 as _sqlite3  # локально, чтобы не падать в PG-ветке
+        conn = _sqlite3.connect(cfg.DB_FILE, check_same_thread=False, timeout=10)
+        conn.row_factory = _sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        _tls.conn = conn
+    return conn
 
 
 # ── Инициализация пула ───────────────────────────────────────────────────────
@@ -76,9 +95,7 @@ def get_db():
             if conn is not None:
                 _pool.putconn(conn)
     else:
-        conn = sqlite3.connect(cfg.DB_FILE, check_same_thread=False, timeout=10)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL")
+        conn = _get_sqlite_conn()
         cur = conn.cursor()
         try:
             yield cur
@@ -88,32 +105,32 @@ def get_db():
             raise
         finally:
             cur.close()
-            conn.close()
+
+
+# Строковый литерал SQL: 'текст', с поддержкой SQL-стандартного '' как
+# экранированной кавычки внутри ('O''Brien'). Наивный посимвольный парсер
+# ломается на '', переключая in_quote на каждый апостроф и искажая замены
+# ? → %s в хвосте запроса.
+_SQL_STRING_RE = re.compile(r"'(?:[^']|'')*'")
 
 
 def q(sql: str) -> str:
     """Адаптация SQL: ? → %s для PostgreSQL.
 
-    В отличие от наивного str.replace, корректно пропускает символы '?'
-    внутри строковых литералов (одинарные кавычки), чтобы не ломать
-    запросы вида  WHERE col = 'что-то?'.
+    Замены не применяются внутри строковых литералов, чтобы не ломать
+    запросы вида  WHERE col = 'что-то?'. Поддерживает экранированные
+    апострофы '' (SQL-стандарт).
     """
     if BACKEND != "pg":
         return sql
-    result: list[str] = []
-    in_quote = False
-    for ch in sql:
-        if ch == "'" and not in_quote:
-            in_quote = True
-            result.append(ch)
-        elif ch == "'" and in_quote:
-            in_quote = False
-            result.append(ch)
-        elif ch == "?" and not in_quote:
-            result.append("%s")
-        else:
-            result.append(ch)
-    return "".join(result)
+    parts: list[str] = []
+    last = 0
+    for m in _SQL_STRING_RE.finditer(sql):
+        parts.append(sql[last:m.start()].replace("?", "%s"))
+        parts.append(m.group(0))
+        last = m.end()
+    parts.append(sql[last:].replace("?", "%s"))
+    return "".join(parts)
 
 
 def upsert_sub() -> str:
@@ -193,8 +210,22 @@ def init_schema() -> None:
 
 
 def close_pool() -> None:
-    """Закрытие пула соединений."""
+    """Закрытие пула соединений.
+
+    Для SQLite закрывает thread-local соединение ТЕКУЩЕГО потока. В тестах
+    этого достаточно — conftest переключает cfg.DB_FILE и вызывает
+    close_pool() из главного потока; background-потоки не стартуют
+    (init_app не зовётся). В проде вызывается один раз при shutdown,
+    соединения других потоков закроются при их завершении.
+    """
     global _pool
     if BACKEND == "pg" and _pool:
         _pool.closeall()
         _pool = None
+    conn = getattr(_tls, "conn", None)
+    if conn is not None:
+        try:
+            conn.close()
+        except Exception as e:
+            logger.warning("[db] close sqlite tls: %s", e)
+        _tls.conn = None
