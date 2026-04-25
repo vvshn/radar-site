@@ -555,6 +555,18 @@
   // видеть, что цифры «замерли» — «> 30 сек» красным подсвечивает проблему
   // задолго до того, как connStatus сам переключится в «Offline».
   const SSE_STALE_MS = 30000;
+  const FRESHNESS_TICK_MS = 1000;
+  // Reconnect backoff: BASE * FACTOR^retry, ограниченный CAP'ом, retry
+  // считается не выше MAX_RETRIES — иначе sseRetry бы рос безгранично и
+  // занимал память (мелочь, но «корректно по контракту переменной»).
+  // На последовательности 1, 2, 3, 4, 5, 6 даёт паузы 2.4с, 3.8с, 6.1с,
+  // 9.8с, 15.7с, 25.2с (с верхним ограничением 30с) — мягкая ramp-up
+  // вместо фиксированных 3с, чтобы при длительном простое сервера не
+  // долбить его раз в 3с.
+  const SSE_BACKOFF_BASE_MS   = 1500;
+  const SSE_BACKOFF_FACTOR    = 1.6;
+  const SSE_BACKOFF_CAP_MS    = 30000;
+  const SSE_BACKOFF_MAX_RETRIES = 6;
   let lastDataAt = 0;
   let freshnessTimerId = null;
 
@@ -577,7 +589,7 @@
 
   function startFreshnessTimer() {
     if (freshnessTimerId) return;
-    freshnessTimerId = setInterval(tickFreshness, 1000);
+    freshnessTimerId = setInterval(tickFreshness, FRESHNESS_TICK_MS);
   }
 
   function setConn(state) {
@@ -628,10 +640,11 @@
     sse.onerror = () => {
       setConn('err');
       sse.close();
-      sseRetry = Math.min(sseRetry + 1, 6);
-      // Экспоненциальная пауза вместо фиксированных 3с — снижает нагрузку
-      // на сервер при длительном простое.
-      const delay = Math.min(1500 * Math.pow(1.6, sseRetry), 30000);
+      sseRetry = Math.min(sseRetry + 1, SSE_BACKOFF_MAX_RETRIES);
+      const delay = Math.min(
+        SSE_BACKOFF_BASE_MS * Math.pow(SSE_BACKOFF_FACTOR, sseRetry),
+        SSE_BACKOFF_CAP_MS
+      );
       setTimeout(connectSSE, delay);
     };
   }
