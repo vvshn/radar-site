@@ -651,6 +651,17 @@
   let currentEventSearch = '';
   let cachedEvents = [];
 
+  // ── In-flight cancellation для /api/events и /api/audit ──────────────────
+  // На медленной сети fetch может не уложиться в 15-секундный poll-интервал:
+  // запросы стэкаются, к рендеру прилетают устаревшие ответы вне очереди,
+  // а соединения копятся в браузерном connection pool. Перед каждым новым
+  // запросом отменяем предыдущий — гарантия «один in-flight на эндпоинт».
+  // Audit: тот же риск при быстрых кликах по «Журнал».
+  let eventsAbort = null;
+  let auditAbort = null;
+  let eventsPollTimerId = null;
+  const EVENTS_POLL_MS = 15000;
+
   // Валидаторы формы ответа — чтобы при регрессии бэкенда или подмене ответа
   // через XSS в соседнем роуте мы не таскали «чужой» объект через DOM-рендер.
   // Проверяем только используемые поля (duck typing): лишние ключи игнорируем.
@@ -826,6 +837,10 @@
   }
 
   function fetchEvents() {
+    if (eventsAbort) eventsAbort.abort();
+    eventsAbort = new AbortController();
+    const signal = eventsAbort.signal;
+
     // Плейсхолдер «Загрузка…» только при холодном входе. На фоновых
     // опросах (setInterval каждые 15с) он создавал бы и мерцание, и
     // полный сброс DOM → AT перечитывал бы список целиком.
@@ -833,7 +848,7 @@
     if (!box || !box.querySelector('.event-item')) {
       setEventsPlaceholder('events-loading', 'Загрузка…');
     }
-    apiFetch('/api/events')
+    apiFetch('/api/events', { signal })
       .then(r => {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
@@ -847,14 +862,19 @@
         renderEvents(events);
       })
       .catch(err => {
+        if (err.name === 'AbortError') return;  // намеренная отмена, не UI-ошибка
         log.warn('events:', err);
         setEventsPlaceholder('events-error', 'Не удалось загрузить события');
       });
   }
 
   function fetchAudit() {
+    if (auditAbort) auditAbort.abort();
+    auditAbort = new AbortController();
+    const signal = auditAbort.signal;
+
     setEventsPlaceholder('events-loading', 'Загрузка журнала…');
-    apiFetch('/api/audit')
+    apiFetch('/api/audit', { signal })
       .then(r => {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
@@ -879,10 +899,26 @@
         if (!desktopMql.matches) activatePage('pageEvents');
       })
       .catch(err => {
+        if (err.name === 'AbortError') return;
         log.warn('audit:', err);
         setEventsPlaceholder('events-error', 'Ошибка загрузки журнала');
         toast('Не удалось загрузить журнал', 'err');
       });
+  }
+
+  function startEventsPolling() {
+    if (eventsPollTimerId !== null) return;
+    eventsPollTimerId = setInterval(fetchEvents, EVENTS_POLL_MS);
+  }
+
+  function stopEventsPolling() {
+    if (eventsPollTimerId !== null) {
+      clearInterval(eventsPollTimerId);
+      eventsPollTimerId = null;
+    }
+    // Отменяем in-flight: продолжать тянуть ответ для скрытой вкладки
+    // бессмысленно, а коннект в pool'е освобождается сразу.
+    if (eventsAbort) eventsAbort.abort();
   }
 
   function bindActions() {
@@ -1122,7 +1158,19 @@
 
     connectSSE();
     fetchEvents();
-    setInterval(fetchEvents, 15000);
+    if (!document.hidden) startEventsPolling();
+
+    // Пауза polling'а на скрытой вкладке: SPA живёт часами, и без этого
+    // фоновая вкладка продолжает дёргать /api/events каждые 15с впустую.
+    // При возврате — один свежий fetch + возобновление интервала.
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        stopEventsPolling();
+      } else {
+        fetchEvents();
+        startEventsPolling();
+      }
+    });
   }
 
   if (document.readyState === 'loading') {
