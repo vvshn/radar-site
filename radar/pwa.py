@@ -25,7 +25,7 @@ from push_manager import get_public_key as get_vapid_public_key
 from push_manager import save_subscription
 
 from radar.auth import login_required
-from radar.state import _pwa_icon_cache, _pwa_icon_lock
+from radar.state import _PWA_ICON_CACHE_MAX, _pwa_icon_cache, _pwa_icon_lock
 
 
 def _render_pwa_icon(size: int) -> bytes:
@@ -60,17 +60,24 @@ def register(app: Flask, limiter) -> None:
         }
 
     @app.route("/pwa/icon/<int:size>")
-    @limiter.exempt
+    @limiter.limit("30 per minute")
     def pwa_icon(size):
         size = max(32, min(size, 1024))
         # matplotlib-рендер занимает ~80мс на иконку. Браузеры запрашивают
         # иконки на каждом старте PWA — кешируем результат в памяти процесса.
+        # LRU: при hit'е move_to_end, при miss'e вытесняем самый старый,
+        # чтобы перебор size ∈ [32..1024] не заполнил память (993 × ~50 КБ).
         with _pwa_icon_lock:
             png = _pwa_icon_cache.get(size)
+            if png is not None:
+                _pwa_icon_cache.move_to_end(size)
         if png is None:
             png = _render_pwa_icon(size)
             with _pwa_icon_lock:
                 _pwa_icon_cache[size] = png
+                _pwa_icon_cache.move_to_end(size)
+                while len(_pwa_icon_cache) > _PWA_ICON_CACHE_MAX:
+                    _pwa_icon_cache.popitem(last=False)
         return send_file(BytesIO(png), mimetype="image/png", max_age=86400)
 
     @app.route("/api/push/key")

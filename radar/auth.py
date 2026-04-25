@@ -24,10 +24,10 @@ from functools import wraps
 from typing import Tuple
 from urllib.parse import urlparse
 
-from flask import redirect, render_template, request, session, url_for
+from flask import jsonify, redirect, render_template, request, session, url_for
 
 import config as cfg
-from database import get_db
+from database import get_db, q
 from radar.state import (
     ROLE_PERMISSIONS,
     _login_attempts,
@@ -77,10 +77,10 @@ def _restore_login_attempts() -> None:
     """
     try:
         with get_db() as cur:
-            cur.execute(
+            cur.execute(q(
                 "SELECT ts, ip FROM audit_log WHERE success = 0 "
                 "ORDER BY id DESC LIMIT 500"
-            )
+            ))
             rows = cur.fetchall()
     except Exception:
         logger.warning("[brute-force] Не удалось восстановить блокировки", exc_info=True)
@@ -180,18 +180,31 @@ def _get_client_ip() -> str:
 
 
 # ── Decorators ───────────────────────────────────────────────────────────────
+def _is_xhr_request() -> bool:
+    """Fetch/XHR-вызовы не должны следовать 302 на /login — браузер
+    это сделает прозрачно и фронт получит HTML со статусом 200, из-за
+    чего .json() падает с «Unexpected token <». Определяем API-запрос
+    по заголовку X-Requested-With (его проставляет apiFetch)."""
+    return request.headers.get("X-Requested-With") == "XMLHttpRequest"
+
+
 def login_required(f):
     """Проверяет logged_in + SESSION_TIMEOUT + must_change_password.
 
     Перенаправляет на /login с ?next=<текущий_path> (потом пройдёт через
-    _safe_next_url чтобы не стать open-redirect).
+    _safe_next_url чтобы не стать open-redirect). Для XHR возвращает 401
+    JSON, чтобы клиент мог показать понятное сообщение.
     """
     @wraps(f)
     def decorated(*args, **kwargs):
         if not session.get("logged_in"):
+            if _is_xhr_request():
+                return jsonify(error="unauthorized"), 401
             return redirect(url_for("login", next=request.path))
         if time.time() - session.get("last_active", 0) > cfg.SESSION_TIMEOUT:
             session.clear()
+            if _is_xhr_request():
+                return jsonify(error="session_expired"), 401
             return redirect(url_for("login", reason="timeout"))
         if session.get("must_change_password") and request.endpoint != "change_password":
             return redirect(url_for("change_password"))

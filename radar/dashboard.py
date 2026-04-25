@@ -17,13 +17,14 @@ log_event живёт в web_dashboard, потому что кладёт запи
 """
 
 import logging
+import os
 import time
 from typing import Callable
 
 from flask import Flask, jsonify, render_template, session
 
 from anomaly_detector import AlertLevel
-from database import get_db
+from database import get_db, q
 
 from radar import state
 from radar.auth import _has_permission, login_required, requires_permission
@@ -46,6 +47,13 @@ def register(app: Flask, limiter, log_event: Callable[[str, str], None]) -> None
     завязана на приватный _enqueue_db_write/_db_write_queue (перенос в
     radar.state — отдельный PR)."""
 
+    # Клиентский debug-флаг: включает console.warn/error в app.js. В prod
+    # выключен, чтобы не утекали детали ошибок (стек, тело ответа) в
+    # DevTools — соседний XSS-уязвимый origin при изоляции через iframe
+    # не получит чужие диагностические сообщения. Привязка к FLASK_ENV
+    # переиспользует существующий тумблер dev/prod (см. app_init.py).
+    client_debug = "1" if os.getenv("FLASK_ENV", "").lower() == "development" else "0"
+
     @app.route("/")
     @login_required
     def index():
@@ -56,6 +64,7 @@ def register(app: Flask, limiter, log_event: Callable[[str, str], None]) -> None
             can_report=_has_permission("report"),
             can_test=_has_permission("test_alert"),
             can_audit=_has_permission("audit_log"),
+            radar_debug=client_debug,
         )
 
     @app.route("/api/data")
@@ -87,7 +96,7 @@ def register(app: Flask, limiter, log_event: Callable[[str, str], None]) -> None
     def api_events():
         try:
             with get_db() as cur:
-                cur.execute("SELECT time, type, message FROM events ORDER BY id DESC LIMIT 50")
+                cur.execute(q("SELECT time, type, message FROM events ORDER BY id DESC LIMIT 50"))
                 rows = cur.fetchall()
             return jsonify([dict(r) for r in rows])
         except Exception:
@@ -112,8 +121,8 @@ def register(app: Flask, limiter, log_event: Callable[[str, str], None]) -> None
     def api_audit():
         try:
             with get_db() as cur:
-                cur.execute("SELECT ts, username, ip, success, reason "
-                            "FROM audit_log ORDER BY id DESC LIMIT 100")
+                cur.execute(q("SELECT ts, username, ip, success, reason "
+                              "FROM audit_log ORDER BY id DESC LIMIT 100"))
                 rows = cur.fetchall()
             return jsonify([dict(r) for r in rows])
         except Exception:

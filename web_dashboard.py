@@ -33,6 +33,7 @@ from radar import dashboard as _dashboard
 from radar import pwa as _pwa
 from radar import report as _report
 from radar import security as _security
+from radar import sri as _sri
 from radar import sse as _sse
 
 # stream реэкспортируется для tests/test_web.py (inspect.getsource): тест
@@ -126,12 +127,18 @@ app.config.update(
     SESSION_COOKIE_SECURE=True,
     PERMANENT_SESSION_LIFETIME=timedelta(minutes=30),
     WTF_CSRF_TIME_LIMIT=3600,
+    # Верхняя граница тела запроса. Защита от raw-flood на /api/csp-report
+    # и прочих POST-роутах. CSP-violation reports — компактный JSON (<10 КБ),
+    # push-subscribe — ~500 Б. 1 МБ с запасом под все реальные сценарии;
+    # Flask вернёт 413 Request Entity Too Large без чтения всего тела.
+    MAX_CONTENT_LENGTH=1 * 1024 * 1024,
 )
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Регистрация роутных модулей
 # ─────────────────────────────────────────────────────────────────────────────
 _security.register(app)                         # заголовки + CSP
+_sri.register(app)                              # Jinja global `sri()` для integrity=
 _csp.register(app, csrf, limiter)               # /api/csp-report
 _pwa.register(app, limiter)                     # /sw.js, /pwa/icon, /api/push/*
 _report.register(app, limiter)                  # /report
@@ -146,21 +153,34 @@ _app_init.register_error_handlers(app)          # 403/404/429
 # ожидает, что _verify_user разрешит имя через глобалы этого модуля.
 # ─────────────────────────────────────────────────────────────────────────────
 def _verify_user(username: str, password: str) -> Optional[dict]:
-    users = _load_users()
-    user = users.get(username)
-    if user:
-        ok = verify_password(password, user["password"])
-    else:
-        # Симулируем работу bcrypt для постоянного времени ответа.
-        verify_password(password, _DUMMY_HASH)
+    # Весь код обёрнут в try/except, чтобы любая внутренняя ошибка
+    # (users.json повреждён, отсутствует ключ "password" в записи, сбой ФС)
+    # не давала аномально быстрого ответа: атакующий по timing'у иначе
+    # отличает «сервис деградировал» от обычного 401 и enumerate'ит логины
+    # в окне инцидента. В fallback-ветке выполняем верификацию против
+    # _DUMMY_HASH, чтобы время ответа совпадало с обычным /login.
+    try:
+        users = _load_users()
+        user = users.get(username)
+        if user:
+            ok = verify_password(password, user["password"])
+        else:
+            verify_password(password, _DUMMY_HASH)
+            return None
+        if not ok:
+            return None
+        return {
+            "role": user["role"],
+            "name": user.get("name", username),
+            "must_change_password": user.get("must_change_password", False),
+        }
+    except Exception:
+        logger.exception("[_verify_user] внутренняя ошибка, timing-parity fallback")
+        try:
+            verify_password(password, _DUMMY_HASH)
+        except Exception:
+            logger.exception("[_verify_user] bcrypt fallback провалился")
         return None
-    if not ok:
-        return None
-    return {
-        "role": user["role"],
-        "name": user.get("name", username),
-        "must_change_password": user.get("must_change_password", False),
-    }
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -170,7 +190,9 @@ def _verify_user(username: str, password: str) -> Optional[dict]:
 @limiter.limit("10 per minute")
 def login():
     reason = request.args.get("reason", "")
-    error  = "Сессия истекла — войдите снова" if reason == "timeout" else None
+    error  = ("Сессия истекла — войдите снова"
+              if reason in ("timeout", "expired")
+              else None)
 
     if request.method == "POST":
         username = request.form.get("username", "").strip()
@@ -210,6 +232,7 @@ def login():
 
 
 @app.route("/change_password", methods=["GET", "POST"])
+@limiter.limit("5 per minute")
 @login_required
 def change_password():
     error = success = None
@@ -221,6 +244,7 @@ def change_password():
         user = _verify_user(username, old_pass)
         if not user:
             error = "Неверный текущий пароль"
+            log_audit(username, _get_client_ip(), False, "неверный текущий пароль")
         elif len(new_pass) < cfg.MIN_PASSWORD_LEN:
             error = f"Минимум {cfg.MIN_PASSWORD_LEN} символов"
         elif new_pass != confirm:

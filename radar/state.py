@@ -26,7 +26,7 @@ matplotlib.use("Agg")
 import queue
 import threading
 import time
-from collections import defaultdict, deque
+from collections import OrderedDict, defaultdict, deque
 from typing import Dict, List, Optional
 
 import config as cfg
@@ -120,5 +120,46 @@ _FONT_AVAILABLE: Optional[bool] = None
 
 # ── PWA icon cache ───────────────────────────────────────────────────────────
 # matplotlib рендерит PNG иконку ~80мс; кешируем по размеру в памяти процесса.
-_pwa_icon_cache: Dict[int, bytes] = {}
+# LRU с верхней границей: валидатор в /pwa/icon пропускает size ∈ [32..1024],
+# т.е. 993 уникальных значения. Без лимита атакующий мог бы заполнить кеш
+# ~50 МБ на процесс × N workers. Реальный PWA-манифест использует 3-8 размеров,
+# 16 с запасом покрывает браузер + возможный Retina fallback.
+_PWA_ICON_CACHE_MAX = 16
+_pwa_icon_cache: "OrderedDict[int, bytes]" = OrderedDict()
 _pwa_icon_lock = threading.Lock()
+
+
+# ── Test isolation ───────────────────────────────────────────────────────────
+def reset_for_tests() -> None:
+    """Сброс мутабельной части state между тестами.
+
+    Вызывается из tests/conftest.py::app_ctx. Тесты не вызывают init_app(),
+    поэтому _system/_simulator/_bot/_initialized/_worker_threads остаются
+    в исходном состоянии и не трогаются.
+    """
+    global _db_write_dropped
+
+    with _lock:
+        _history.clear()
+    with _sse_lock:
+        _sse_queues.clear()
+        _sse_ip_map.clear()
+    with _login_lock:
+        _login_attempts.clear()
+    with _alert_counts_lock:
+        for lvl in AlertLevel:
+            _alert_counts[lvl.value] = 0
+    with _pwa_icon_lock:
+        _pwa_icon_cache.clear()
+
+    # Осушаем очередь db-writer'а — DB_FILE между тестами меняется.
+    while True:
+        try:
+            _db_write_queue.get_nowait()
+        except queue.Empty:
+            break
+    _db_write_dropped = 0
+
+    # test_web.py::TestSSE ставит _stop_event.set() — без clear()
+    # следующий тест увидит уже взведённый флаг.
+    _stop_event.clear()

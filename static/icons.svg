@@ -7,11 +7,22 @@
   stroke-width задан на уровне символов — переопределить можно
   либо CSS-селектором на конкретной svg (.nav-item svg { stroke-width:1.5 }),
   либо атрибутом на внешней <svg>.
+
+  Доступность: внутри каждого <symbol> объявлен <title>. Сегодня все use-сайты
+  используют icons либо под aria-hidden-родителем, либо внутри кнопок с
+  aria-label — title там не «протекает» к AT. Но если позже иконка будет
+  использована как самостоятельный графический контент без подписи рядом
+  (или кто-то снимет aria-hidden), <title> даст SR осмысленное имя без
+  правок шаблона. Альтернатива на месте использования — поставить
+  aria-label на <svg>; она перебивает <title> и предпочтительна, когда
+  смысл иконки контекстно-зависим (например, icon-refresh = "Обновить",
+  но в pull-to-refresh уместнее "Потяните для обновления").
 -->
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
 
   <!-- Логотип Radar — концентрические дуги + точка -->
   <symbol id="icon-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+    <title>Логотип RADAR</title>
     <circle cx="12" cy="12" r="2"/>
     <path d="M12 2a10 10 0 0 1 10 10"/>
     <path d="M12 6a6 6 0 0 1 6 6"/>
@@ -19,6 +30,7 @@
 
   <!-- Солнце / Луна (переключатель темы) -->
   <symbol id="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+    <title>Светлая тема</title>
     <circle cx="12" cy="12" r="5"/>
     <line x1="12" y1="1" x2="12" y2="3"/>
     <line x1="12" y1="21" x2="12" y2="23"/>
@@ -30,42 +42,51 @@
     <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
   </symbol>
   <symbol id="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+    <title>Тёмная тема</title>
     <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
   </symbol>
 
   <!-- Обновить / pull-to-refresh -->
   <symbol id="icon-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+    <title>Обновить</title>
     <polyline points="23 4 23 10 17 10"/>
     <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
   </symbol>
 
   <!-- Параметр-карточки -->
   <symbol id="icon-vib"  viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+    <title>Вибрация</title>
     <path d="M2 12h4l3-9 6 18 3-9h4"/>
   </symbol>
   <symbol id="icon-temp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+    <title>Температура</title>
     <path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0Z"/>
   </symbol>
   <symbol id="icon-pres" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+    <title>Давление нагнетания</title>
     <polyline points="17 11 12 6 7 11"/>
     <polyline points="17 18 12 13 7 18"/>
   </symbol>
   <symbol id="icon-suct" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+    <title>Давление всасывания</title>
     <polyline points="7 13 12 18 17 13"/>
     <polyline points="7 6 12 11 17 6"/>
   </symbol>
   <symbol id="icon-curr" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+    <title>Ток</title>
     <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
   </symbol>
 
   <!-- Поиск -->
   <symbol id="icon-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+    <title>Поиск</title>
     <circle cx="11" cy="11" r="8"/>
     <line x1="21" y1="21" x2="16.65" y2="16.65"/>
   </symbol>
 
   <!-- Install banner: стрелка загрузки -->
   <symbol id="icon-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+    <title>Установить приложение</title>
     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
     <polyline points="7 10 12 15 17 10"/>
     <line x1="12" y1="15" x2="12" y2="3"/>
@@ -73,51 +94,61 @@
 
   <!-- Actions -->
   <symbol id="icon-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+    <title>Уведомления</title>
     <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
     <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
   </symbol>
   <symbol id="icon-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+    <title>Документ</title>
     <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
     <polyline points="14 2 14 8 20 8"/>
     <line x1="16" y1="13" x2="8" y2="13"/>
     <line x1="16" y1="17" x2="8" y2="17"/>
   </symbol>
   <symbol id="icon-flask" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+    <title>Тестовое оповещение</title>
     <path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2"/>
     <path d="M8.5 2h7"/>
   </symbol>
   <symbol id="icon-pen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+    <title>Журнал</title>
     <path d="M12 20h9"/>
     <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
   </symbol>
 
   <!-- Фильтры событий -->
   <symbol id="icon-warning" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <title>Предупреждение</title>
     <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/>
     <line x1="12" y1="9" x2="12" y2="13"/>
     <line x1="12" y1="17" x2="12.01" y2="17"/>
   </symbol>
   <symbol id="icon-bolt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <title>Критично</title>
     <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
   </symbol>
   <symbol id="icon-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+    <title>Авария</title>
     <line x1="18" y1="6" x2="6" y2="18"/>
     <line x1="6" y1="6" x2="18" y2="18"/>
   </symbol>
 
   <!-- Нижняя навигация -->
   <symbol id="icon-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round">
+    <title>Дашборд</title>
     <rect x="3"  y="3"  width="7" height="7" rx="1"/>
     <rect x="14" y="3"  width="7" height="7" rx="1"/>
     <rect x="3"  y="14" width="7" height="7" rx="1"/>
     <rect x="14" y="14" width="7" height="7" rx="1"/>
   </symbol>
   <symbol id="icon-bars" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round">
+    <title>Графики</title>
     <line x1="18" y1="20" x2="18" y2="10"/>
     <line x1="12" y1="20" x2="12" y2="4"/>
     <line x1="6"  y1="20" x2="6"  y2="14"/>
   </symbol>
   <symbol id="icon-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round">
+    <title>События</title>
     <path d="M12 20h9"/>
     <path d="M12 16h9"/>
     <path d="M12 12h9"/>
@@ -126,6 +157,7 @@
     <circle cx="5" cy="20" r="1"/>
   </symbol>
   <symbol id="icon-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round">
+    <title>Действия</title>
     <circle cx="12" cy="12" r="3"/>
     <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
   </symbol>

@@ -42,10 +42,11 @@ def app_ctx(tmp_path, monkeypatch):
     }
     users_file.write_text(json.dumps(users), encoding="utf-8")
 
-    from web_dashboard import app, _login_attempts, _login_lock, limiter
-    # Очищаем брутфорс-счётчик между тестами
-    with _login_lock:
-        _login_attempts.clear()
+    from web_dashboard import app, limiter
+    from radar import state
+    # Сбрасываем всю мутабельную часть radar.state (history, sse-очереди,
+    # брутфорс-счётчик, alert counts, pwa cache, db-writer queue, stop_event).
+    state.reset_for_tests()
     # Сбрасываем rate-limiter (memory://), чтобы счётчики /login
     # не переносились из предыдущих тестов и не давали 429.
     try:

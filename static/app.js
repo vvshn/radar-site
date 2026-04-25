@@ -15,6 +15,28 @@
   // ── Утилиты ────────────────────────────────────────────────────────────────
 
   /**
+   * Логгер с тумблером из <meta name="radar-debug">. В prod (content="0")
+   * методы — no-op: ошибки fetch/SSE и прочая диагностика не попадают в
+   * DevTools пользователя и не утекают через возможный соседний XSS-origin.
+   * В dev (FLASK_ENV=development) сервер ставит "1" → поведение прежнее.
+   * window.RADAR_DEBUG оставлен публичным флагом, чтобы при инциденте
+   * можно было включить логи руками из консоли (RADAR_DEBUG=true).
+   */
+  var RADAR_DEBUG = (function () {
+    var m = document.querySelector('meta[name="radar-debug"]');
+    return !!(m && m.getAttribute('content') === '1');
+  })();
+  window.RADAR_DEBUG = RADAR_DEBUG;
+  var log = {
+    warn: function () {
+      if (window.RADAR_DEBUG) console.warn.apply(console, arguments);
+    },
+    error: function () {
+      if (window.RADAR_DEBUG) console.error.apply(console, arguments);
+    },
+  };
+
+  /**
    * HTML-escape строки. Без неё пользовательские поля (username, audit reason)
    * через innerHTML дают XSS — атакующий может зарегистрировать пользователя
    * вида `<script>` и при просмотре аудит-лога получить выполнение JS.
@@ -38,6 +60,41 @@
   }
 
   function $(id) { return document.getElementById(id); }
+
+  /**
+   * Создаёт элемент без риска HTML-инъекции: className и textContent — оба
+   * рассматриваются как литералы, никакие символы не интерпретируются как
+   * разметка. Заменяет паттерн innerHTML со строковой сборкой, который
+   * ломается при передаче данных API без escapeHtml.
+   */
+  function el(tag, className, text) {
+    const e = document.createElement(tag);
+    if (className) e.className = className;
+    if (text !== undefined && text !== null) e.textContent = String(text);
+    return e;
+  }
+
+  /**
+   * Обёртка над fetch для API-вызовов. При 401 перенаправляет на /login
+   * с пометкой expired — иначе истёкшая сессия проявляется как «Ошибка»
+   * в UI без подсказки, почему. X-Requested-With: XMLHttpRequest сообщает
+   * login_required на бэкенде, что нужен JSON 401, а не 302-редирект
+   * (fetch follows redirects и мы получили бы HTML /login с status 200).
+   */
+  function apiFetch(url, opts) {
+    const o = Object.assign({}, opts || {});
+    o.headers = Object.assign({}, (opts && opts.headers) || {});
+    o.headers['X-Requested-With'] = 'XMLHttpRequest';
+    return fetch(url, o).then(r => {
+      if (r.status === 401) {
+        window.location.href = '/login?reason=expired';
+        // Never-resolving promise: останавливает цепочку .then,
+        // чтобы обработчики не дёргались параллельно с навигацией.
+        return new Promise(() => {});
+      }
+      return r;
+    });
+  }
 
   // ── Theme toggle ──────────────────────────────────────────────────────────
 
@@ -329,7 +386,7 @@
 
   function initCharts() {
     if (typeof Chart === 'undefined') {
-      console.error('Chart.js не загружен');
+      log.error('Chart.js не загружен');
       return;
     }
     Chart.register(gradientFillPlugin);
@@ -442,17 +499,18 @@
   function setConn(state) {
     const st = $('connStatus');
     if (!st) return;
-    const dot = '<span class="conn-dot" aria-hidden="true"></span>';
-    if (state === 'ok') {
-      st.innerHTML = dot + 'Online';
-      st.className = 'conn conn-ok';
-    } else if (state === 'overflow') {
-      st.innerHTML = dot + 'Перегрузка';
-      st.className = 'conn conn-warn';
-    } else {
-      st.innerHTML = dot + 'Offline';
-      st.className = 'conn conn-err';
-    }
+    const MODES = {
+      ok:       { label: 'Online',     cls: 'conn conn-ok'   },
+      overflow: { label: 'Перегрузка', cls: 'conn conn-warn' },
+      err:      { label: 'Offline',    cls: 'conn conn-err'  },
+    };
+    const m = MODES[state] || MODES.err;
+    const dot = document.createElement('span');
+    dot.className = 'conn-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    st.replaceChildren(dot, document.createTextNode(m.label));
+    st.className = m.cls;
+    st.setAttribute('aria-label', 'Статус подключения: ' + m.label);
   }
 
   function connectSSE() {
@@ -470,13 +528,17 @@
     sse.onmessage = e => {
       try {
         const d = JSON.parse(e.data);
-        if (d.type === 'connected') return;
+        if (d && d.type === 'connected') return;
+        if (!isTelemetry(d)) {
+          log.warn('SSE: unexpected frame shape', d);
+          return;
+        }
         lastDataAt = Date.now();
         tickFreshness();
         startFreshnessTimer();
         updateUI(d);
       } catch (err) {
-        console.warn('SSE parse:', err);
+        log.warn('SSE parse:', err);
       }
     };
     sse.onerror = () => {
@@ -491,6 +553,21 @@
   }
 
   // ── UPDATE UI ──────────────────────────────────────────────────────────────
+
+  // Telemetry-кадр обязан содержать числовые сенсоры — без валидации
+  // d.vibration.toFixed() при неожиданном типе падает уже внутри updateUI,
+  // оставляя UI в полу-обновлённом состоянии. Лучше отбраковать заранее.
+  function isTelemetry(d) {
+    return d && typeof d === 'object'
+        && typeof d.time === 'string'
+        && typeof d.status === 'string'
+        && typeof d.health === 'number'
+        && typeof d.vibration === 'number'
+        && typeof d.temperature === 'number'
+        && typeof d.pressure === 'number'
+        && typeof d.suction_pressure === 'number'
+        && typeof d.current === 'number';
+  }
 
   const stColors = {
     'Норма':         'var(--green)',
@@ -574,9 +651,77 @@
   let currentEventSearch = '';
   let cachedEvents = [];
 
-  function setEventsState(html) {
-    const el = $('eventsList');
-    if (el) el.innerHTML = html;
+  // Валидаторы формы ответа — чтобы при регрессии бэкенда или подмене ответа
+  // через XSS в соседнем роуте мы не таскали «чужой» объект через DOM-рендер.
+  // Проверяем только используемые поля (duck typing): лишние ключи игнорируем.
+  function isEvent(e) {
+    return e && typeof e.time === 'string'
+        && typeof e.type === 'string'
+        && typeof e.message === 'string';
+  }
+
+  function isAuditRow(r) {
+    return r && typeof r.ts === 'string'
+        && typeof r.username === 'string';
+  }
+
+  // Инкрементальный рендер eventsList — нужен потому, что контейнер имеет
+  // role="log" aria-live="polite". При полном replaceChildren JAWS перечитывает
+  // весь список целиком, NVDA в части движков молчит. По спецификации live
+  // регионов AT обязан озвучивать ТОЛЬКО добавления, поэтому:
+  //   * Новые события вставляются insertBefore'ом в начало → SR называет
+  //     ровно их.
+  //   * Полная замена (фильтр/поиск/плейсхолдер/аудит) идёт под silenceLive:
+  //     aria-live=off на время свапа + восстановление через rAF×2, чтобы
+  //     наблюдатели AT не подхватили промежуточное состояние.
+  //   * Стабильный ключ события — `time|type|message`. id у /api/events нет;
+  //     коллизия требует двух одинаковых сообщений в одну секунду — приемлемо
+  //     (хуже всего: одно из них не озвучится повторно).
+  let renderedKeys = new Set();
+  let lastFilterKey = null;
+  let liveSilenceToken = 0;
+
+  function eventKey(e) {
+    return e.time + '\u0000' + e.type + '\u0000' + e.message;
+  }
+
+  /**
+   * Запускает fn под "тишиной" aria-live: ставит off, выполняет мутации,
+   * восстанавливает polite через два rAF (чтобы DOM-изменение успело
+   * закоммититься до того, как AT снова начнёт следить). Токен защищает
+   * от наложений: если silenceLive вызвался дважды подряд, восстанавливает
+   * только последний вызов.
+   */
+  function silenceLive(box, fn) {
+    liveSilenceToken += 1;
+    const token = liveSilenceToken;
+    box.setAttribute('aria-live', 'off');
+    fn();
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (token === liveSilenceToken) box.setAttribute('aria-live', 'polite');
+    }));
+  }
+
+  function setEventsPlaceholder(cls, text) {
+    const box = $('eventsList');
+    if (!box) return;
+    silenceLive(box, () => box.replaceChildren(el('div', cls, text)));
+    // Плейсхолдер ломает инвариант "DOM ↔ renderedKeys"; сбрасываем оба
+    // трекера, чтобы следующий renderEvents пошёл по полному пути.
+    renderedKeys = new Set();
+    lastFilterKey = null;
+  }
+
+  function setEventsChildren(nodes) {
+    const box = $('eventsList');
+    if (!box) return;
+    silenceLive(box, () => box.replaceChildren(...nodes));
+    // Контент тут могут положить и аудит-строки (fetchAudit), и event-карточки
+    // (renderEvents full-redraw) — оба случая инвалидируют renderedKeys.
+    // lastFilterKey НЕ сбрасываем: renderEvents сам управляет им и присвоил
+    // его до вызова, иначе следующий же опрос увидит filterChanged=true
+    // и снова уйдёт в full redraw мимо инкремента.
+    renderedKeys = new Set();
   }
 
   function eventClass(type) {
@@ -585,6 +730,26 @@
       'Критично':       'ev-critical',
       'Авария':         'ev-failure',
     })[type] || '';
+  }
+
+  function makeEventNode(e) {
+    const item = el('div', ('event-item card ' + eventClass(e.type)).trim());
+    item.dataset.eventKey = eventKey(e);
+    const head = el('div', 'ev-head');
+    head.append(el('span', null, e.time), el('span', null, e.type));
+    item.append(head, el('div', 'ev-body', e.message));
+    return item;
+  }
+
+  function eventPassesFilter(e) {
+    if (currentEventFilter !== 'all' && e.type !== currentEventFilter) return false;
+    if (currentEventSearch) {
+      const s = currentEventSearch.toLowerCase();
+      return e.message.toLowerCase().includes(s)
+          || e.type.toLowerCase().includes(s)
+          || e.time.toLowerCase().includes(s);
+    }
+    return true;
   }
 
   function updateEventCounts(events) {
@@ -609,95 +774,113 @@
   }
 
   function renderEvents(events) {
-    // Фильтрация
-    let filtered = events;
-    if (currentEventFilter !== 'all') {
-      filtered = events.filter(e => e.type === currentEventFilter);
-    }
-    
-    // Поиск
-    if (currentEventSearch) {
-      const search = currentEventSearch.toLowerCase();
-      filtered = filtered.filter(e => 
-        e.message.toLowerCase().includes(search) || 
-        e.type.toLowerCase().includes(search) ||
-        e.time.toLowerCase().includes(search)
-      );
-    }
-    
+    const filterKey = currentEventFilter + '\u0000' + currentEventSearch;
+    const filterChanged = filterKey !== lastFilterKey;
+    lastFilterKey = filterKey;
+
+    const filtered = events.filter(eventPassesFilter);
+
     if (!filtered.length) {
       // Различаем «нет событий вообще» и «фильтр/поиск ничего не нашли».
       // Первое полезно подсказать пользователю, чтобы он не ждал бесконечно.
-      var hasFilter = currentEventFilter !== 'all' || currentEventSearch;
-      var msg = hasFilter ? 'Ничего не найдено — сбросьте фильтр или поиск'
-                          : 'Нет событий';
-      setEventsState('<div class="events-empty">' + escapeHtml(msg) + '</div>');
+      const hasFilter = currentEventFilter !== 'all' || currentEventSearch;
+      const msg = hasFilter ? 'Ничего не найдено — сбросьте фильтр или поиск'
+                            : 'Нет событий';
+      setEventsPlaceholder('events-empty', msg);
       return;
     }
-    
-    const html = filtered.slice(0, 30).map(e => (
-      '<div class="event-item card ' + eventClass(e.type) + '">' +
-        '<div class="ev-head">' +
-          '<span>' + escapeHtml(e.time) + '</span>' +
-          '<span>' + escapeHtml(e.type) + '</span>' +
-        '</div>' +
-        '<div class="ev-body">' + escapeHtml(e.message) + '</div>' +
-      '</div>'
-    )).join('');
-    setEventsState(html);
+
+    const top30 = filtered.slice(0, 30);
+    const box = $('eventsList');
+    if (!box) return;
+    const hasItems = !!box.querySelector('.event-item');
+
+    // Полная отрисовка нужна, если:
+    //   * сменился фильтр/поиск — пользователь сам инициировал смену контекста;
+    //   * в DOM плейсхолдер (нет .event-item) — рендерим с нуля;
+    //   * trackerKeys пуст при наличии .event-item — это след fetchAudit (аудит
+    //     использует тот же контейнер и класс): без сброса DOM инкремент стал
+    //     бы вставлять 30 «новых» нод поверх аудит-строк и SR озвучил бы все.
+    if (filterChanged || !hasItems || renderedKeys.size === 0) {
+      setEventsChildren(top30.map(makeEventNode));
+      renderedKeys = new Set(top30.map(eventKey));
+      return;
+    }
+
+    // Инкремент: добавляем только реально новые события в начало списка,
+    // чтобы AT озвучил ровно их. Идём в обратном порядке, чтобы самый
+    // свежий ушёл наверх последним и оказался первым визуально.
+    const newOnes = top30.filter(e => !renderedKeys.has(eventKey(e)));
+    if (!newOnes.length) return;
+    for (let i = newOnes.length - 1; i >= 0; i--) {
+      box.insertBefore(makeEventNode(newOnes[i]), box.firstChild);
+      renderedKeys.add(eventKey(newOnes[i]));
+    }
+    while (box.children.length > 30) {
+      const last = box.lastElementChild;
+      if (!last) break;
+      const k = last.dataset && last.dataset.eventKey;
+      if (k) renderedKeys.delete(k);
+      box.removeChild(last);
+    }
   }
 
   function fetchEvents() {
-    setEventsState('<div class="events-loading">Загрузка…</div>');
-    fetch('/api/events')
+    // Плейсхолдер «Загрузка…» только при холодном входе. На фоновых
+    // опросах (setInterval каждые 15с) он создавал бы и мерцание, и
+    // полный сброс DOM → AT перечитывал бы список целиком.
+    const box = $('eventsList');
+    if (!box || !box.querySelector('.event-item')) {
+      setEventsPlaceholder('events-loading', 'Загрузка…');
+    }
+    apiFetch('/api/events')
       .then(r => {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
       })
       .then(events => {
-        if (!Array.isArray(events)) throw new Error('Bad response');
+        if (!Array.isArray(events) || !events.every(isEvent)) {
+          throw new Error('Bad response');
+        }
         cachedEvents = events;
         updateEventCounts(events);
         renderEvents(events);
       })
       .catch(err => {
-        console.warn('events:', err);
-        setEventsState('<div class="events-error">Не удалось загрузить события</div>');
+        log.warn('events:', err);
+        setEventsPlaceholder('events-error', 'Не удалось загрузить события');
       });
   }
 
   function fetchAudit() {
-    setEventsState('<div class="events-loading">Загрузка журнала…</div>');
-    fetch('/api/audit')
+    setEventsPlaceholder('events-loading', 'Загрузка журнала…');
+    apiFetch('/api/audit')
       .then(r => {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
       })
       .then(rows => {
-        if (!Array.isArray(rows)) throw new Error('Bad response');
+        if (!Array.isArray(rows) || !rows.every(isAuditRow)) {
+          throw new Error('Bad response');
+        }
         if (!rows.length) {
-          setEventsState('<div class="events-empty">Журнал пуст</div>');
+          setEventsPlaceholder('events-empty', 'Журнал пуст');
         } else {
-          const html = rows.slice(0, 30).map(r => {
-            const ok = r.success ? 'OK' : 'Fail';
-            return (
-              '<div class="event-item card">' +
-                '<div class="ev-head">' +
-                  '<span>' + escapeHtml(r.ts) + '</span>' +
-                  '<span>' + escapeHtml(r.username) + '</span>' +
-                '</div>' +
-                '<div class="ev-body">' + ok + ' ' + escapeHtml(r.ip) +
-                  ' — ' + escapeHtml(r.reason) + '</div>' +
-              '</div>'
-            );
-          }).join('');
-          setEventsState(html);
+          const nodes = rows.slice(0, 30).map(r => {
+            const item = el('div', 'event-item card');
+            const head = el('div', 'ev-head');
+            head.append(el('span', null, r.ts), el('span', null, r.username));
+            const status = r.success ? 'OK' : 'Fail';
+            item.append(head, el('div', 'ev-body', status + ' ' + (r.ip || '') + ' — ' + (r.reason || '')));
+            return item;
+          });
+          setEventsChildren(nodes);
         }
         if (!desktopMql.matches) activatePage('pageEvents');
       })
       .catch(err => {
-        console.warn('audit:', err);
-        setEventsState('<div class="events-error">Ошибка загрузки журнала</div>');
+        log.warn('audit:', err);
+        setEventsPlaceholder('events-error', 'Ошибка загрузки журнала');
         toast('Не удалось загрузить журнал', 'err');
       });
   }
@@ -712,7 +895,7 @@
         if (test.disabled) return;
         test.disabled = true;
         test.setAttribute('aria-busy', 'true');
-        fetch('/test_alert', {
+        apiFetch('/test_alert', {
           method: 'POST',
           headers: { 'X-CSRFToken': getCSRF() },
         })
@@ -773,7 +956,7 @@
 
   function bindPWA() {
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(e => console.warn('SW:', e));
+      navigator.serviceWorker.register('/sw.js').catch(e => log.warn('SW:', e));
     }
 
     let deferredPrompt = null;
@@ -845,7 +1028,7 @@
           toast('Уведомления заблокированы в браузере', 'warn');
           return;
         }
-        const resp = await fetch('/api/push/key');
+        const resp = await apiFetch('/api/push/key');
         const data = await resp.json();
         if (!data.public_key) {
           toast('Push не настроен на сервере', 'err');
@@ -856,7 +1039,7 @@
           userVisibleOnly: true,
           applicationServerKey: urlB64(data.public_key),
         });
-        const subResp = await fetch('/api/push/subscribe', {
+        const subResp = await apiFetch('/api/push/subscribe', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -869,7 +1052,7 @@
         const text = btnNotify.querySelector('.ab-text');
         if (text) text.textContent = 'Уведомления включены';
       } catch (err) {
-        console.warn('push:', err);
+        log.warn('push:', err);
         toast('Не удалось включить push: ' + err.message, 'err');
       } finally {
         btnNotify.removeAttribute('aria-busy');

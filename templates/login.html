@@ -11,12 +11,12 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/pwa/icon/32">
 <link rel="icon" type="image/png" sizes="192x192" href="/pwa/icon/192">
 <link rel="apple-touch-icon" href="/pwa/icon/192">
-<link href="/static/fonts/fonts.css" rel="stylesheet">
-<link href="/static/login.css" rel="stylesheet">
+<link href="/static/fonts/fonts.css" rel="stylesheet" integrity="{{ sri('fonts/fonts.css') }}">
+<link href="/static/login.css" rel="stylesheet" integrity="{{ sri('login.css') }}">
 <title>RADAR — {% if change_password %}Смена пароля{% else %}Вход{% endif %}</title>
 {# Синхронный bootstrap темы до первого пейнта — иначе при saved=light
    будет вспышка тёмной темы. Именно поэтому подключён в head, не defer. #}
-<script src="/static/theme-init.js"></script>
+<script src="/static/theme-init.js" integrity="{{ sri('theme-init.js') }}"></script>
 </head>
 <body>
 <div class="glow glow-1"></div>
@@ -108,6 +108,6 @@
   <div class="card-footer">RADAR Predictive Monitoring System</div>
 </div>
 
-<script src="/static/login.js" defer></script>
+<script src="/static/login.js" defer integrity="{{ sri('login.js') }}"></script>
 </body>
 </html>

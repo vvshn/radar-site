@@ -50,11 +50,15 @@
 <link rel="icon" type="image/png" sizes="192x192" href="/pwa/icon/192">
 <link rel="apple-touch-icon" href="/pwa/icon/192">
 <meta name="description" content="RADAR — панель мониторинга состояния насосного оборудования: здоровье, вибрация, температура, давление, ток и события в реальном времени.">
-<link href="/static/fonts/fonts.css" rel="stylesheet">
-<link href="/static/dashboard.css" rel="stylesheet">
+<link href="/static/fonts/fonts.css" rel="stylesheet" integrity="{{ sri('fonts/fonts.css') }}">
+<link href="/static/dashboard.css" rel="stylesheet" integrity="{{ sri('dashboard.css') }}">
 <title>RADAR</title>
 <meta name="csrf-token" content="{{ csrf_token() }}">
-<script src="/static/theme-init.js"></script>
+{# Включает console.warn/error в app.js. Сервер ставит "1" только при
+   FLASK_ENV=development; в prod молчим, чтобы не утекали детали ошибок
+   (стек, payload) в DevTools пользователя. #}
+<meta name="radar-debug" content="{{ radar_debug }}">
+<script src="/static/theme-init.js" integrity="{{ sri('theme-init.js') }}"></script>
 <script src="/static/vendor/chart.umd.min.js"
         integrity="sha384-jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ"></script>
 </head>
@@ -313,6 +317,6 @@
   {% endfor %}
 </nav>
 
-<script src="/static/app.js"></script>
+<script src="/static/app.js" integrity="{{ sri('app.js') }}"></script>
 </body>
 </html>

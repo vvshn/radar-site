@@ -16,6 +16,7 @@ reportlab опционален: _REPORTLAB=False → /report отдаёт 500, P
 
 import logging
 import os
+import time
 from datetime import datetime, timezone
 from io import BytesIO
 from typing import List
@@ -116,7 +117,7 @@ def register(app: Flask, limiter) -> None:
 
     @app.route("/report")
     @requires_permission("report")
-    @limiter.limit("5 per minute")
+    @limiter.limit("3 per minute")
     def report():
         if not _REPORTLAB:
             return jsonify({"error": "reportlab не установлен"}), 500
@@ -124,6 +125,10 @@ def register(app: Flask, limiter) -> None:
         font_name = "DejaVu" if state._FONT_AVAILABLE else "Helvetica"
         with _lock:
             snapshot = list(_history)
+        # Таймер для наблюдения за деградацией рендера под нагрузкой.
+        # matplotlib+reportlab CPU-bound, несколько параллельных запросов
+        # от engineer'ов могут заметно замедлять процесс — алертим в лог.
+        _t_start = time.perf_counter()
         buf = BytesIO()
         doc = SimpleDocTemplate(buf, topMargin=0.5 * inch, bottomMargin=0.5 * inch)
         s  = ParagraphStyle("body", fontName=font_name, fontSize=11, leading=16)
@@ -183,6 +188,12 @@ def register(app: Flask, limiter) -> None:
             img_buf.seek(0)
             elements.append(Image(img_buf, width=7*inch, height=4*inch))
         doc.build(elements)
+        elapsed = time.perf_counter() - _t_start
+        if elapsed > 3.0:
+            logger.warning("[report] долгий рендер: %.2fs, snapshot=%d записей",
+                           elapsed, len(snapshot))
+        else:
+            logger.info("[report] %.2fs, snapshot=%d", elapsed, len(snapshot))
         buf.seek(0)
         return send_file(buf, as_attachment=True,
                          download_name=f"radar_report_{_utcnow().strftime('%Y%m%d_%H%M%S')}.pdf",
