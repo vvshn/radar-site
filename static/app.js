@@ -182,6 +182,25 @@
     return cat;
   }
 
+  /**
+   * Достаёт filename из заголовка Content-Disposition. Сначала пробует
+   * RFC 5987 (filename*=UTF-8''...) — он приоритетнее по спеке, потом
+   * legacy filename=. Возвращает null, если заголовка нет или не распарсили.
+   */
+  function parseAttachmentFilename(disp) {
+    if (!disp) return null;
+    const star = /filename\*=(?:UTF-8'')?["']?([^"';]+)/i.exec(disp);
+    if (star) {
+      try {
+        return decodeURIComponent(star[1]);
+      } catch (e) {
+        // Битый percent-encoding — не падаем, идём в fallback.
+      }
+    }
+    const plain = /filename=["']?([^"';]+)/i.exec(disp);
+    return plain ? plain[1] : null;
+  }
+
   // ── Theme toggle ──────────────────────────────────────────────────────────
 
   function getPreferredTheme() {
@@ -297,6 +316,30 @@
       el.style.transition = 'opacity .2s';
       setTimeout(() => el.remove(), 220);
     }, timeout || 3500);
+  }
+
+  /**
+   * Persistent toast с кнопкой «Обновить» — для нотификации о новом SW.
+   * Не имеет авто-таймаута: пользователь сам выбирает момент перезагрузки,
+   * чтобы не потерять состояние длинной сессии (открытые фильтры, ввод).
+   */
+  function showUpdateToast(worker) {
+    const c = ensureToastContainer();
+    const el = document.createElement('div');
+    el.className = 'toast toast-info toast-update';
+    el.appendChild(document.createTextNode('Доступно обновление РАДАР'));
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'toast-action';
+    btn.textContent = 'Обновить';
+    btn.addEventListener('click', () => {
+      btn.disabled = true;
+      // controllerchange-listener в bindPWA сам сделает location.reload(),
+      // когда новый SW активируется.
+      worker.postMessage({ type: 'SKIP_WAITING' });
+    });
+    el.appendChild(btn);
+    c.appendChild(el);
   }
 
   // ── NAV ────────────────────────────────────────────────────────────────────
@@ -574,6 +617,14 @@
 
   let sse = null;
   let sseRetry = 0;
+  let sseReconnectId = null;
+  // sseState — последнее «мнение» SSE-цепочки (ok/overflow/err). Эффективный
+  // статус считается комбинированно с navigator.onLine: ОС знает про link
+  // down раньше, чем SSE успевает поймать onerror (heartbeat-таймаут до 30с).
+  // navigator.onLine ненадёжен в обратную сторону (true ≠ интернет работает),
+  // поэтому используется только как fast-path для офлайна, не как замена SSE.
+  let sseState = 'err';
+  let isOnline = typeof navigator.onLine === 'boolean' ? navigator.onLine : true;
 
   // Freshness watchdog: SSE может молча оборваться (heartbeat на сервере есть,
   // но прокси-таймауты / wifi-разрыв иногда обходят его). Пользователю важно
@@ -634,16 +685,31 @@
     st.setAttribute('aria-label', 'Статус подключения: ' + m.label);
   }
 
+  // Объединяет SSE-состояние с navigator.onLine: пока ОС считает себя
+  // в офлайне, нет смысла показывать «ok» по живому EventSource — onerror
+  // ещё не успел сработать, но пакеты уже не идут.
+  function updateConn(state) {
+    if (state) sseState = state;
+    setConn(isOnline ? sseState : 'err');
+  }
+
   function connectSSE() {
+    // Если зашли в connectSSE из обхода («network back online», ручной
+    // refresh) при ещё пендинговом backoff-таймере — таймер обнуляем,
+    // иначе через delay сработает ещё один connectSSE и откроет дубль.
+    if (sseReconnectId) {
+      clearTimeout(sseReconnectId);
+      sseReconnectId = null;
+    }
     if (sse) sse.close();
-    setConn('err');
+    updateConn('err');
     sse = new EventSource('/stream');
     sse.onopen = () => {
       sseRetry = 0;
-      setConn('ok');
+      updateConn('ok');
     };
     sse.addEventListener('overflow', () => {
-      setConn('overflow');
+      updateConn('overflow');
       toast('Соединение перегружено — некоторые точки могли быть пропущены', 'warn');
     });
     sse.onmessage = (e) => {
@@ -663,15 +729,43 @@
       }
     };
     sse.onerror = () => {
-      setConn('err');
+      updateConn('err');
       sse.close();
       sseRetry = Math.min(sseRetry + 1, SSE_BACKOFF_MAX_RETRIES);
       const delay = Math.min(
         SSE_BACKOFF_BASE_MS * Math.pow(SSE_BACKOFF_FACTOR, sseRetry),
         SSE_BACKOFF_CAP_MS,
       );
-      setTimeout(connectSSE, delay);
+      sseReconnectId = setTimeout(() => {
+        sseReconnectId = null;
+        connectSSE();
+      }, delay);
     };
+  }
+
+  function bindNetworkStatus() {
+    window.addEventListener('online', () => {
+      isOnline = true;
+      // Сбрасываем backoff: пользователь видит «вернулась сеть» — ждать
+      // экспоненциальную паузу контр-интуитивно. Открываем SSE заново.
+      sseRetry = 0;
+      connectSSE();
+      updateConn();
+    });
+    window.addEventListener('offline', () => {
+      isOnline = false;
+      // Закрываем EventSource и pending-reconnect: на мёртвой сети это
+      // только жжёт батарею и засоряет devtools network panel.
+      if (sse) {
+        sse.close();
+        sse = null;
+      }
+      if (sseReconnectId) {
+        clearTimeout(sseReconnectId);
+        sseReconnectId = null;
+      }
+      updateConn();
+    });
   }
 
   // ── UPDATE UI ──────────────────────────────────────────────────────────────
@@ -1090,6 +1184,48 @@
       });
     }
 
+    // /report — это PDF-рендер на ~3-5 секунд (matplotlib + reportlab).
+    // Без перехвата клика пользователь не видит, что что-то происходит, и
+    // прокликивает кнопку → упирается в 429 от flask-limiter без понятного
+    // фидбека. Перехватываем, фетчим как blob, скачиваем через <a download>.
+    // Без JS (e.g. JS не загрузился) дефолтная навигация по href всё ещё
+    // даст pdf через браузерный download — это намеренный progressive fallback.
+    const report = $('btnReport');
+    if (report) {
+      report.addEventListener('click', (e) => {
+        if (report.getAttribute('aria-busy') === 'true') {
+          e.preventDefault();
+          return;
+        }
+        e.preventDefault();
+        report.setAttribute('aria-busy', 'true');
+        apiFetch('/report')
+          .then((r) => {
+            if (!r.ok) throw httpError(r.status, r.headers.get('Retry-After'));
+            const filename =
+              parseAttachmentFilename(r.headers.get('Content-Disposition')) || 'radar-report.pdf';
+            return r.blob().then((blob) => ({ blob, filename }));
+          })
+          .then(({ blob, filename }) => {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            // Откладываем revoke: некоторые браузеры (особенно iOS Safari)
+            // могут начать download асинхронно после .click(), и слишком
+            // ранний revoke оставит пользователя со сломанной ссылкой.
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+          })
+          .catch((err) => showApiError(err, 'Отчёт'))
+          .finally(() => {
+            report.removeAttribute('aria-busy');
+          });
+      });
+    }
+
     const audit = $('btnAudit');
     if (audit) audit.addEventListener('click', fetchAudit);
 
@@ -1134,7 +1270,35 @@
 
   function bindPWA() {
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch((e) => log.warn('SW:', e));
+      navigator.serviceWorker
+        .register('/sw.js')
+        .then((reg) => {
+          // Когда новый SW взял управление — перезагружаемся, чтобы подхватить
+          // свежий app.js. Гард на повторные срабатывания (resume табы и т.п.).
+          let reloading = false;
+          navigator.serviceWorker.addEventListener('controllerchange', () => {
+            if (reloading) return;
+            reloading = true;
+            location.reload();
+          });
+          // SW уже ждёт активации — например, другая вкладка инициировала install.
+          if (reg.waiting && navigator.serviceWorker.controller) {
+            showUpdateToast(reg.waiting);
+          }
+          // Появился новый SW — следим до состояния 'installed'.
+          // Условие на controller отсекает первичный install (нет старого SW —
+          // нечего «обновлять», просто работает).
+          reg.addEventListener('updatefound', () => {
+            const w = reg.installing;
+            if (!w) return;
+            w.addEventListener('statechange', () => {
+              if (w.state === 'installed' && navigator.serviceWorker.controller) {
+                showUpdateToast(w);
+              }
+            });
+          });
+        })
+        .catch((e) => log.warn('SW:', e));
     }
 
     let deferredPrompt = null;
@@ -1261,6 +1425,7 @@
     bindPWA();
     bindPush();
     bindRefresh();
+    bindNetworkStatus();
 
     // Применяем актуальный режим и реагируем на смену ширины окна.
     // Раньше isDesktop вычислялся один раз, поэтому переход с

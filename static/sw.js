@@ -2,41 +2,45 @@
  * sw.js — Service Worker системы РАДАР
  *
  * Стратегии кэширования:
- *   Статика:  Cache First → быстрая загрузка
- *   API:      Network Only → всегда свежие данные
- *   Страницы: Network First → офлайн-фолбэк
+ *   Статика:  Stale-While-Revalidate → отдаём кэш сразу, в фоне обновляем
+ *   API:      Network Only            → всегда свежие данные
+ *   Страницы: Network First           → офлайн-фолбэк
  *
  * Push-уведомления: показывает нативные уведомления при алертах
  */
 
-// Версия бампается при изменении статических ассетов или стратегии кеша,
-// чтобы старые клиенты подхватили новые app.js / app.css. SW активирует
-// новую версию через skipWaiting + clients.claim ниже.
-const CACHE_NAME = 'radar-v15';
+// Бампается при изменении *стратегии* кеша или формата precache-shell.
+// При обычном деплое app.js/app.css бампать НЕ нужно — SWR подхватит
+// свежие версии в фоне на следующей загрузке.
+const CACHE_NAME = 'radar-v16';
 
+// PRECACHE — только то, что критично для офлайн-старта и редко меняется.
+// app.js/app.css/dashboard.css/icons.svg/manifest.json намеренно НЕ здесь:
+// они кэшируются на первом запросе и обновляются через SWR при деплое.
 // Страницы с формами (/, /login) НЕ кэшируются — они содержат CSRF-токены,
 // которые протухнут в кэше. Для них используется Network First ниже.
 const PRECACHE = [
-  '/static/app.css',
-  '/static/dashboard.css',
-  '/static/icons.svg',
-  '/static/app.js',
-  '/static/fonts/fonts.css',
-  '/static/manifest.json',
   '/static/offline.html',
   '/static/offline.css',
   '/static/offline.js',
+  '/static/fonts/fonts.css',
   '/static/vendor/chart.umd.min.js',
 ];
 
 // ── Install ─────────────────────────────────────────────────────
+// skipWaiting() здесь намеренно НЕ вызывается. Новый SW остаётся в
+// состоянии 'installed/waiting', пока пользователь не нажмёт «Обновить»
+// в toast'е (см. app.js:bindPWA), который шлёт SKIP_WAITING ниже. Это
+// позволяет не терять состояние длинной сессии при автодеплое.
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then((cache) => cache.addAll(PRECACHE))
-      .then(() => self.skipWaiting()),
-  );
+  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE)));
+});
+
+// Триггерится из app.js, когда пользователь принял обновление.
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 // ── Activate ────────────────────────────────────────────────────
@@ -70,21 +74,27 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Статика — Cache First
+  // Статика — Stale-While-Revalidate.
+  // Если есть кэш — отдаём мгновенно и обновляем в фоне. Это значит, что после
+  // деплоя свежий app.js/app.css доедет на СЛЕДУЮЩЕЙ загрузке, без бампа
+  // CACHE_NAME. Если кэша нет — ждём сеть; при провале — offline-shell.
   event.respondWith(
-    caches
-      .match(event.request)
-      .then((cached) => {
-        if (cached) return cached;
-        return fetch(event.request).then((response) => {
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.match(event.request).then((cached) => {
+        const networkPromise = fetch(event.request).then((response) => {
           if (response.ok && event.request.method === 'GET') {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then((c) => c.put(event.request, clone));
+            cache.put(event.request, response.clone());
           }
           return response;
         });
-      })
-      .catch(() => caches.match('/static/offline.html')),
+        if (cached) {
+          // Фоновый refresh: гасим возможную ошибку сети, у нас уже есть кэш.
+          networkPromise.catch(() => {});
+          return cached;
+        }
+        return networkPromise.catch(() => caches.match('/static/offline.html'));
+      }),
+    ),
   );
 });
 

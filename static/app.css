@@ -606,6 +606,32 @@ body::before {
 .toast.toast-err { border-left: 3px solid var(--red); }
 .toast.toast-info { border-left: 3px solid var(--blue); }
 
+/* Persistent toast с действием — например, «Доступно обновление РАДАР». */
+.toast.toast-update {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.toast-action {
+  flex-shrink: 0;
+  padding: 4px 12px;
+  background: transparent;
+  border: 1px solid var(--text-2);
+  border-radius: 6px;
+  color: var(--text);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  font-family: inherit;
+  transition: background .15s;
+}
+.toast-action:hover, .toast-action:focus-visible {
+  background: rgba(255, 255, 255, .06);
+  outline: none;
+}
+.toast-action:disabled { opacity: .5; cursor: default; }
+
 @keyframes toastIn {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: none; }
