@@ -11,7 +11,7 @@
   }
   function getPreferredTheme() {
     try {
-      var saved = localStorage.getItem('radar_theme');
+      const saved = localStorage.getItem('radar_theme');
       if (saved) return saved;
     } catch (e) {}
     return systemTheme();

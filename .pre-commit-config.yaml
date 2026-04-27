@@ -38,3 +38,16 @@ repos:
       - id: trailing-whitespace
       # Явный запрет на коммит .env
       - id: forbid-new-submodules
+
+  # Biome — линтер + форматтер для JS в static/. Версия пиннится здесь и в
+  # Makefile (BIOME_VERSION); pre-commit сам поднимает ноду в изолированном
+  # env, поэтому глобально ставить ничего не нужно.
+  - repo: local
+    hooks:
+      - id: biome-check
+        name: biome check (lint + format)
+        language: node
+        entry: biome check --no-errors-on-unmatched
+        additional_dependencies: ['@biomejs/biome@1.9.4']
+        types_or: [javascript]
+        exclude: ^static/vendor/

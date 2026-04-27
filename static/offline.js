@@ -1,2 +1,1 @@
-document.getElementById('offlineReloadBtn')
-  .addEventListener('click', () => location.reload());
+document.getElementById('offlineReloadBtn').addEventListener('click', () => location.reload());

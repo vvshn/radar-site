@@ -12,7 +12,9 @@
 
   function setTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
-    try { localStorage.setItem('radar_theme', theme); } catch (e) {}
+    try {
+      localStorage.setItem('radar_theme', theme);
+    } catch (e) {}
     var meta = document.getElementById('themeColorMeta');
     if (meta) meta.content = theme === 'light' ? '#f5f5f7' : '#09090b';
   }

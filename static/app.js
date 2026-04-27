@@ -59,7 +59,9 @@
     return m ? decodeURIComponent(m[1]) : '';
   }
 
-  function $(id) { return document.getElementById(id); }
+  function $(id) {
+    return document.getElementById(id);
+  }
 
   /**
    * Создаёт элемент без риска HTML-инъекции: className и textContent — оба
@@ -83,9 +85,9 @@
    */
   function apiFetch(url, opts) {
     const o = Object.assign({}, opts || {});
-    o.headers = Object.assign({}, (opts && opts.headers) || {});
+    o.headers = Object.assign({}, opts?.headers || {});
     o.headers['X-Requested-With'] = 'XMLHttpRequest';
-    return fetch(url, o).then(r => {
+    return fetch(url, o).then((r) => {
       if (r.status === 401) {
         window.location.href = '/login?reason=expired';
         // Never-resolving promise: останавливает цепочку .then,
@@ -127,7 +129,7 @@
     // .status отсутствует → fetch() упал до получения ответа: DNS, CORS,
     // обрыв TCP, offline. В Chrome это TypeError "Failed to fetch".
     if (err.name === 'TypeError') return 'network';
-    return 'parse';   // !Array.isArray / isEvent fail и т.п.
+    return 'parse'; // !Array.isArray / isEvent fail и т.п.
   }
 
   // Сообщение для toast — короткое и универсальное; контекст добавляется
@@ -135,31 +137,31 @@
   const ERROR_TEXT = {
     forbidden: 'нет доступа',
     ratelimit: 'слишком частые запросы',
-    server:    'ошибка сервера',
-    client:    'отвергнуто сервером',
-    network:   'нет соединения',
-    parse:     'некорректный ответ',
-    unknown:   'неизвестная ошибка',
+    server: 'ошибка сервера',
+    client: 'отвергнуто сервером',
+    network: 'нет соединения',
+    parse: 'некорректный ответ',
+    unknown: 'неизвестная ошибка',
   };
   const ERROR_KIND = {
     forbidden: 'err',
     ratelimit: 'warn',
-    server:    'err',
-    client:    'err',
-    network:   'err',
-    parse:     'err',
-    unknown:   'err',
+    server: 'err',
+    client: 'err',
+    network: 'err',
+    parse: 'err',
+    unknown: 'err',
   };
   // Inline-плейсхолдер для области списка: чуть длиннее toast'а, потому что
   // не пропадает по таймауту и должен подсказать пользователю следующий шаг.
   const INLINE_ERROR = {
     forbidden: 'Нет доступа к этому разделу',
     ratelimit: 'Слишком частые запросы — повторим через 15 секунд',
-    server:    'Ошибка сервера — повторим автоматически',
-    client:    'Сервер отверг запрос',
-    network:   'Нет соединения — проверьте сеть',
-    parse:     'Сервер вернул некорректные данные',
-    unknown:   'Ошибка загрузки',
+    server: 'Ошибка сервера — повторим автоматически',
+    client: 'Сервер отверг запрос',
+    network: 'Нет соединения — проверьте сеть',
+    parse: 'Сервер вернул некорректные данные',
+    unknown: 'Ошибка загрузки',
   };
 
   /**
@@ -183,13 +185,18 @@
   // ── Theme toggle ──────────────────────────────────────────────────────────
 
   function getPreferredTheme() {
-    try { var s = localStorage.getItem('radar_theme'); if (s) return s; } catch (e) {}
+    try {
+      const s = localStorage.getItem('radar_theme');
+      if (s) return s;
+    } catch (e) {}
     return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   }
 
   function setTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
-    try { localStorage.setItem('radar_theme', theme); } catch (e) {}
+    try {
+      localStorage.setItem('radar_theme', theme);
+    } catch (e) {}
     var meta = $('themeColorMeta');
     if (meta) meta.content = theme === 'light' ? '#f5f5f7' : '#09090b';
     // aria-pressed="true" → тёмная тема активна (кнопка «нажата»).
@@ -203,7 +210,7 @@
     if (btn) {
       // Инициализируем aria-pressed по фактической теме из <html data-theme>,
       // которую выставил theme-init.js в <head>.
-      var cur0 = document.documentElement.getAttribute('data-theme');
+      const cur0 = document.documentElement.getAttribute('data-theme');
       btn.setAttribute('aria-pressed', cur0 === 'dark' ? 'true' : 'false');
       btn.addEventListener('click', function () {
         var cur = document.documentElement.getAttribute('data-theme');
@@ -212,7 +219,9 @@
       });
     }
     window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', function (e) {
-      try { if (!localStorage.getItem('radar_theme')) setTheme(e.matches ? 'light' : 'dark'); } catch (err) {}
+      try {
+        if (!localStorage.getItem('radar_theme')) setTheme(e.matches ? 'light' : 'dark');
+      } catch (err) {}
     });
   }
 
@@ -228,8 +237,13 @@
   function hideSkeletons() {
     if (firstDataReceived) return;
     firstDataReceived = true;
-    if (skeletonTimeoutId) { clearTimeout(skeletonTimeoutId); skeletonTimeoutId = null; }
-    document.querySelectorAll('.skeleton').forEach(function (el) { el.classList.add('hidden'); });
+    if (skeletonTimeoutId) {
+      clearTimeout(skeletonTimeoutId);
+      skeletonTimeoutId = null;
+    }
+    document.querySelectorAll('.skeleton').forEach(function (el) {
+      el.classList.add('hidden');
+    });
     var svg = $('healthSvg');
     if (svg) svg.classList.remove('hidden');
     // .hv-num изначально .hidden — иначе «—» виден параллельно со skeleton-ring
@@ -237,7 +251,10 @@
     var hv = $('healthVal');
     if (hv) hv.classList.remove('hidden');
     var fresh = $('freshness');
-    if (fresh) { fresh.classList.remove('hidden'); fresh.removeAttribute('hidden'); }
+    if (fresh) {
+      fresh.classList.remove('hidden');
+      fresh.removeAttribute('hidden');
+    }
   }
 
   function markSkeletonsStale() {
@@ -285,28 +302,28 @@
   // ── NAV ────────────────────────────────────────────────────────────────────
 
   function activatePage(pageId) {
-    document.querySelectorAll('.nav-item').forEach(n => {
+    document.querySelectorAll('.nav-item').forEach((n) => {
       const isActive = n.dataset.page === pageId;
       n.classList.toggle('active', isActive);
       n.setAttribute('aria-current', isActive ? 'page' : 'false');
     });
     // Синхронизируем активную кнопку в хедере
-    document.querySelectorAll('.header-nav-item').forEach(btn => {
+    document.querySelectorAll('.header-nav-item').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.scroll === pageId);
     });
-    document.querySelectorAll('.page').forEach(p => {
+    document.querySelectorAll('.page').forEach((p) => {
       p.classList.toggle('active', p.id === pageId);
     });
     if (pageId === 'pageEvents') fetchEvents();
   }
 
   function bindNav() {
-    document.querySelectorAll('.nav-item').forEach(item => {
+    document.querySelectorAll('.nav-item').forEach((item) => {
       item.addEventListener('click', () => {
         if (desktopMql.matches) return;
         activatePage(item.dataset.page);
       });
-      item.addEventListener('keydown', e => {
+      item.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           item.click();
@@ -318,15 +335,17 @@
   // ── HEADER NAVIGATION ─────────────────────────────────────────────────────
 
   function bindHeaderNav() {
-    document.querySelectorAll('.header-nav-item').forEach(btn => {
+    document.querySelectorAll('.header-nav-item').forEach((btn) => {
       btn.addEventListener('click', () => {
         const targetId = btn.dataset.scroll;
         const target = document.getElementById(targetId);
         if (target) {
           // Обновляем активную кнопку
-          document.querySelectorAll('.header-nav-item').forEach(b => b.classList.remove('active'));
+          document
+            .querySelectorAll('.header-nav-item')
+            .forEach((b) => b.classList.remove('active'));
           btn.classList.add('active');
-          
+
           // На десктопе прокручиваем к секции
           if (desktopMql.matches) {
             target.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -336,7 +355,7 @@
           }
         }
       });
-      btn.addEventListener('keydown', e => {
+      btn.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           btn.click();
@@ -347,15 +366,17 @@
 
   function applyDesktopMode(isDesktop) {
     if (isDesktop) {
-      document.querySelectorAll('.page').forEach(p => p.classList.add('active'));
-      document.querySelectorAll('.chart-box').forEach(b => { b.classList.remove('hidden'); });
+      document.querySelectorAll('.page').forEach((p) => p.classList.add('active'));
+      document.querySelectorAll('.chart-box').forEach((b) => {
+        b.classList.remove('hidden');
+      });
     } else {
       // На мобильном остаётся активной только одна страница
-      document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.page').forEach((p) => p.classList.remove('active'));
       const current = document.querySelector('.nav-item.active');
       activatePage(current ? current.dataset.page : 'pageDash');
     }
-    Object.values(charts).forEach(ch => ch && ch.resize());
+    Object.values(charts).forEach((ch) => ch?.resize());
   }
 
   // ── CHART TABS ─────────────────────────────────────────────────────────────
@@ -365,7 +386,7 @@
     tabs.forEach((tab, idx) => {
       tab.addEventListener('click', () => {
         if (desktopMql.matches) return;
-        tabs.forEach(t => {
+        tabs.forEach((t) => {
           t.classList.remove('active');
           t.setAttribute('aria-selected', 'false');
           t.setAttribute('tabindex', '-1');
@@ -373,14 +394,16 @@
         tab.classList.add('active');
         tab.setAttribute('aria-selected', 'true');
         tab.setAttribute('tabindex', '0');
-        document.querySelectorAll('.chart-box').forEach(b => { b.classList.add('hidden'); });
+        document.querySelectorAll('.chart-box').forEach((b) => {
+          b.classList.add('hidden');
+        });
         const target = $('box_' + tab.dataset.chart);
         if (target) target.classList.remove('hidden');
         const chart = charts[tab.dataset.chart];
         if (chart) chart.resize();
       });
       // Roving-tabindex: стрелки ←/→ переключают таб согласно WAI-ARIA Tabs pattern.
-      tab.addEventListener('keydown', e => {
+      tab.addEventListener('keydown', (e) => {
         if (desktopMql.matches) return;
         let nextIdx = null;
         if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
@@ -401,15 +424,15 @@
   // Клик по .tooltip-icon переключает класс .tip-open, Escape закрывает
   // открытую подсказку, клик вне — тоже закрывает.
   function bindTooltips() {
-    document.querySelectorAll('.tooltip-icon').forEach(icon => {
-      icon.addEventListener('click', e => {
+    document.querySelectorAll('.tooltip-icon').forEach((icon) => {
+      icon.addEventListener('click', (e) => {
         e.stopPropagation();
         const wrap = icon.closest('.tooltip-wrap');
         if (!wrap) return;
         const open = wrap.classList.toggle('tip-open');
         icon.setAttribute('aria-expanded', open ? 'true' : 'false');
         // Закрываем остальные подсказки, чтобы не накладывались.
-        document.querySelectorAll('.tooltip-wrap.tip-open').forEach(w => {
+        document.querySelectorAll('.tooltip-wrap.tip-open').forEach((w) => {
           if (w !== wrap) {
             w.classList.remove('tip-open');
             const btn = w.querySelector('.tooltip-icon');
@@ -418,17 +441,17 @@
         });
       });
     });
-    document.addEventListener('keydown', e => {
+    document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
-      document.querySelectorAll('.tooltip-wrap.tip-open').forEach(w => {
+      document.querySelectorAll('.tooltip-wrap.tip-open').forEach((w) => {
         w.classList.remove('tip-open');
         const btn = w.querySelector('.tooltip-icon');
         if (btn) btn.setAttribute('aria-expanded', 'false');
       });
     });
-    document.addEventListener('click', e => {
+    document.addEventListener('click', (e) => {
       if (e.target.closest('.tooltip-wrap')) return;
-      document.querySelectorAll('.tooltip-wrap.tip-open').forEach(w => {
+      document.querySelectorAll('.tooltip-wrap.tip-open').forEach((w) => {
         w.classList.remove('tip-open');
         const btn = w.querySelector('.tooltip-icon');
         if (btn) btn.setAttribute('aria-expanded', 'false');
@@ -440,12 +463,12 @@
 
   const charts = {};
   const chartCfg = {
-    vibration:        { label: 'Вибрация (мм/с)',   color: '#f87171' },
-    temperature:      { label: 'Температура (°C)',  color: '#fb923c' },
-    pressure:         { label: 'Давл.нагн. (бар)',  color: '#60a5fa' },
-    suction_pressure: { label: 'Давл.всас. (бар)',  color: '#4ade80' },
-    current:          { label: 'Ток (А)',           color: '#a78bfa' },
-    health:           { label: 'Здоровье',          color: '#67e8f9' },
+    vibration: { label: 'Вибрация (мм/с)', color: '#f87171' },
+    temperature: { label: 'Температура (°C)', color: '#fb923c' },
+    pressure: { label: 'Давл.нагн. (бар)', color: '#60a5fa' },
+    suction_pressure: { label: 'Давл.всас. (бар)', color: '#4ade80' },
+    current: { label: 'Ток (А)', color: '#a78bfa' },
+    health: { label: 'Здоровье', color: '#67e8f9' },
   };
 
   /**
@@ -518,16 +541,18 @@
         type: 'line',
         data: {
           labels: [],
-          datasets: [{
-            label: conf.label,
-            data: [],
-            borderColor: conf.color,
-            borderWidth: 1.5,
-            pointRadius: 0,
-            fill: true,
-            tension: 0.4,
-            _radarColor: conf.color,  // используется gradientFillPlugin
-          }],
+          datasets: [
+            {
+              label: conf.label,
+              data: [],
+              borderColor: conf.color,
+              borderWidth: 1.5,
+              pointRadius: 0,
+              fill: true,
+              tension: 0.4,
+              _radarColor: conf.color, // используется gradientFillPlugin
+            },
+          ],
         },
         options: baseOpts,
       });
@@ -563,9 +588,9 @@
   // 9.8с, 15.7с, 25.2с (с верхним ограничением 30с) — мягкая ramp-up
   // вместо фиксированных 3с, чтобы при длительном простое сервера не
   // долбить его раз в 3с.
-  const SSE_BACKOFF_BASE_MS   = 1500;
-  const SSE_BACKOFF_FACTOR    = 1.6;
-  const SSE_BACKOFF_CAP_MS    = 30000;
+  const SSE_BACKOFF_BASE_MS = 1500;
+  const SSE_BACKOFF_FACTOR = 1.6;
+  const SSE_BACKOFF_CAP_MS = 30000;
   const SSE_BACKOFF_MAX_RETRIES = 6;
   let lastDataAt = 0;
   let freshnessTimerId = null;
@@ -596,9 +621,9 @@
     const st = $('connStatus');
     if (!st) return;
     const MODES = {
-      ok:       { label: 'Online',     cls: 'conn conn-ok'   },
+      ok: { label: 'Online', cls: 'conn conn-ok' },
       overflow: { label: 'Перегрузка', cls: 'conn conn-warn' },
-      err:      { label: 'Offline',    cls: 'conn conn-err'  },
+      err: { label: 'Offline', cls: 'conn conn-err' },
     };
     const m = MODES[state] || MODES.err;
     const dot = document.createElement('span');
@@ -621,7 +646,7 @@
       setConn('overflow');
       toast('Соединение перегружено — некоторые точки могли быть пропущены', 'warn');
     });
-    sse.onmessage = e => {
+    sse.onmessage = (e) => {
       try {
         const d = JSON.parse(e.data);
         if (d && d.type === 'connected') return;
@@ -643,7 +668,7 @@
       sseRetry = Math.min(sseRetry + 1, SSE_BACKOFF_MAX_RETRIES);
       const delay = Math.min(
         SSE_BACKOFF_BASE_MS * Math.pow(SSE_BACKOFF_FACTOR, sseRetry),
-        SSE_BACKOFF_CAP_MS
+        SSE_BACKOFF_CAP_MS,
       );
       setTimeout(connectSSE, delay);
     };
@@ -655,34 +680,37 @@
   // d.vibration.toFixed() при неожиданном типе падает уже внутри updateUI,
   // оставляя UI в полу-обновлённом состоянии. Лучше отбраковать заранее.
   function isTelemetry(d) {
-    return d && typeof d === 'object'
-        && typeof d.time === 'string'
-        && typeof d.status === 'string'
-        && typeof d.health === 'number'
-        && typeof d.vibration === 'number'
-        && typeof d.temperature === 'number'
-        && typeof d.pressure === 'number'
-        && typeof d.suction_pressure === 'number'
-        && typeof d.current === 'number';
+    return (
+      d &&
+      typeof d === 'object' &&
+      typeof d.time === 'string' &&
+      typeof d.status === 'string' &&
+      typeof d.health === 'number' &&
+      typeof d.vibration === 'number' &&
+      typeof d.temperature === 'number' &&
+      typeof d.pressure === 'number' &&
+      typeof d.suction_pressure === 'number' &&
+      typeof d.current === 'number'
+    );
   }
 
   const stColors = {
-    'Норма':         'var(--green)',
-    'Предупреждение':'var(--yellow)',
-    'Критично':      'var(--orange)',
-    'Авария':        'var(--red)',
+    Норма: 'var(--green)',
+    Предупреждение: 'var(--yellow)',
+    Критично: 'var(--orange)',
+    Авария: 'var(--red)',
   };
   const stBg = {
-    'Норма':         'var(--green-dim)',
-    'Предупреждение':'var(--yellow-dim)',
-    'Критично':      'var(--orange-dim)',
-    'Авария':        'var(--red-dim)',
+    Норма: 'var(--green-dim)',
+    Предупреждение: 'var(--yellow-dim)',
+    Критично: 'var(--orange-dim)',
+    Авария: 'var(--red-dim)',
   };
   const gradColors = {
     75: ['#4ade80', '#67e8f9'],
     50: ['#fbbf24', '#fb923c'],
     25: ['#fb923c', '#f87171'],
-    0:  ['#f87171', '#ef4444'],
+    0: ['#f87171', '#ef4444'],
   };
 
   function hColor(h) {
@@ -707,10 +735,14 @@
     $('ringFill').setAttribute('stroke-dashoffset', offset);
     $('ringGlow').setAttribute('stroke-dashoffset', offset);
 
-    const gc = h >= 75 ? gradColors[75]
-      : h >= 50 ? gradColors[50]
-      : h >= 25 ? gradColors[25]
-      : gradColors[0];
+    const gc =
+      h >= 75
+        ? gradColors[75]
+        : h >= 50
+          ? gradColors[50]
+          : h >= 25
+            ? gradColors[25]
+            : gradColors[0];
     $('rgStop1').setAttribute('stop-color', gc[0]);
     $('rgStop2').setAttribute('stop-color', gc[1]);
 
@@ -724,22 +756,22 @@
     // ВАЖНО: бэкенд возвращает prediction_hours, не prediction.
     // Старый код использовал d.prediction → undefined → "—".
     const ph = d.prediction_hours;
-    $('predVal').textContent = (ph !== null && ph !== undefined) ? ph + ' ч' : '—';
+    $('predVal').textContent = ph !== null && ph !== undefined ? ph + ' ч' : '—';
     $('degVal').textContent = (d.degradation * 100).toFixed(2) + '%';
-    $('ifVal').textContent = (d.if_score !== undefined) ? d.if_score.toFixed(3) : '—';
+    $('ifVal').textContent = d.if_score !== undefined ? d.if_score.toFixed(3) : '—';
 
-    $('vVib').textContent  = d.vibration.toFixed(3);
+    $('vVib').textContent = d.vibration.toFixed(3);
     $('vTemp').textContent = d.temperature.toFixed(1);
     $('vPres').textContent = d.pressure.toFixed(2);
     $('vSuct').textContent = d.suction_pressure.toFixed(2);
     $('vCurr').textContent = d.current.toFixed(2);
 
-    addPt(charts.vibration,        d.time, d.vibration);
-    addPt(charts.temperature,      d.time, d.temperature);
-    addPt(charts.pressure,         d.time, d.pressure);
+    addPt(charts.vibration, d.time, d.vibration);
+    addPt(charts.temperature, d.time, d.temperature);
+    addPt(charts.pressure, d.time, d.pressure);
     addPt(charts.suction_pressure, d.time, d.suction_pressure);
-    addPt(charts.current,          d.time, d.current);
-    addPt(charts.health,           d.time, d.health);
+    addPt(charts.current, d.time, d.current);
+    addPt(charts.health, d.time, d.health);
   }
 
   // ── EVENTS ─────────────────────────────────────────────────────────────────
@@ -763,14 +795,13 @@
   // через XSS в соседнем роуте мы не таскали «чужой» объект через DOM-рендер.
   // Проверяем только используемые поля (duck typing): лишние ключи игнорируем.
   function isEvent(e) {
-    return e && typeof e.time === 'string'
-        && typeof e.type === 'string'
-        && typeof e.message === 'string';
+    return (
+      e && typeof e.time === 'string' && typeof e.type === 'string' && typeof e.message === 'string'
+    );
   }
 
   function isAuditRow(r) {
-    return r && typeof r.ts === 'string'
-        && typeof r.username === 'string';
+    return r && typeof r.ts === 'string' && typeof r.username === 'string';
   }
 
   // Инкрементальный рендер eventsList — нужен потому, что контейнер имеет
@@ -805,9 +836,11 @@
     const token = liveSilenceToken;
     box.setAttribute('aria-live', 'off');
     fn();
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (token === liveSilenceToken) box.setAttribute('aria-live', 'polite');
-    }));
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (token === liveSilenceToken) box.setAttribute('aria-live', 'polite');
+      }),
+    );
   }
 
   function setEventsPlaceholder(cls, text) {
@@ -833,11 +866,13 @@
   }
 
   function eventClass(type) {
-    return ({
-      'Предупреждение': 'ev-warning',
-      'Критично':       'ev-critical',
-      'Авария':         'ev-failure',
-    })[type] || '';
+    return (
+      {
+        Предупреждение: 'ev-warning',
+        Критично: 'ev-critical',
+        Авария: 'ev-failure',
+      }[type] || ''
+    );
   }
 
   function makeEventNode(e) {
@@ -853,28 +888,32 @@
     if (currentEventFilter !== 'all' && e.type !== currentEventFilter) return false;
     if (currentEventSearch) {
       const s = currentEventSearch.toLowerCase();
-      return e.message.toLowerCase().includes(s)
-          || e.type.toLowerCase().includes(s)
-          || e.time.toLowerCase().includes(s);
+      return (
+        e.message.toLowerCase().includes(s) ||
+        e.type.toLowerCase().includes(s) ||
+        e.time.toLowerCase().includes(s)
+      );
     }
     return true;
   }
 
   function updateEventCounts(events) {
-    let all = events.length;
-    let warning = 0, critical = 0, failure = 0;
-    
-    events.forEach(e => {
+    const all = events.length;
+    let warning = 0,
+      critical = 0,
+      failure = 0;
+
+    events.forEach((e) => {
       if (e.type === 'Предупреждение') warning++;
       else if (e.type === 'Критично') critical++;
       else if (e.type === 'Авария') failure++;
     });
-    
+
     const elAll = $('countAll');
     const elWarning = $('countWarning');
     const elCritical = $('countCritical');
     const elFailure = $('countFailure');
-    
+
     if (elAll) elAll.textContent = all;
     if (elWarning) elWarning.textContent = warning;
     if (elCritical) elCritical.textContent = critical;
@@ -892,8 +931,7 @@
       // Различаем «нет событий вообще» и «фильтр/поиск ничего не нашли».
       // Первое полезно подсказать пользователю, чтобы он не ждал бесконечно.
       const hasFilter = currentEventFilter !== 'all' || currentEventSearch;
-      const msg = hasFilter ? 'Ничего не найдено — сбросьте фильтр или поиск'
-                            : 'Нет событий';
+      const msg = hasFilter ? 'Ничего не найдено — сбросьте фильтр или поиск' : 'Нет событий';
       setEventsPlaceholder('events-empty', msg);
       return;
     }
@@ -918,7 +956,7 @@
     // Инкремент: добавляем только реально новые события в начало списка,
     // чтобы AT озвучил ровно их. Идём в обратном порядке, чтобы самый
     // свежий ушёл наверх последним и оказался первым визуально.
-    const newOnes = top30.filter(e => !renderedKeys.has(eventKey(e)));
+    const newOnes = top30.filter((e) => !renderedKeys.has(eventKey(e)));
     if (!newOnes.length) return;
     for (let i = newOnes.length - 1; i >= 0; i--) {
       box.insertBefore(makeEventNode(newOnes[i]), box.firstChild);
@@ -927,7 +965,7 @@
     while (box.children.length > 30) {
       const last = box.lastElementChild;
       if (!last) break;
-      const k = last.dataset && last.dataset.eventKey;
+      const k = last.dataset?.eventKey;
       if (k) renderedKeys.delete(k);
       box.removeChild(last);
     }
@@ -946,11 +984,11 @@
       setEventsPlaceholder('events-loading', 'Загрузка…');
     }
     apiFetch('/api/events', { signal })
-      .then(r => {
+      .then((r) => {
         if (!r.ok) throw httpError(r.status, r.headers.get('Retry-After'));
         return r.json();
       })
-      .then(events => {
+      .then((events) => {
         if (!Array.isArray(events) || !events.every(isEvent)) {
           throw new Error('Bad response');
         }
@@ -958,7 +996,7 @@
         updateEventCounts(events);
         renderEvents(events);
       })
-      .catch(err => {
+      .catch((err) => {
         const cat = showApiError(err, 'События');
         if (cat === 'abort') return;
         // Inline-плейсхолдер в самой области списка: пользователю видно,
@@ -974,30 +1012,33 @@
 
     setEventsPlaceholder('events-loading', 'Загрузка журнала…');
     apiFetch('/api/audit', { signal })
-      .then(r => {
+      .then((r) => {
         if (!r.ok) throw httpError(r.status, r.headers.get('Retry-After'));
         return r.json();
       })
-      .then(rows => {
+      .then((rows) => {
         if (!Array.isArray(rows) || !rows.every(isAuditRow)) {
           throw new Error('Bad response');
         }
         if (!rows.length) {
           setEventsPlaceholder('events-empty', 'Журнал пуст');
         } else {
-          const nodes = rows.slice(0, 30).map(r => {
+          const nodes = rows.slice(0, 30).map((r) => {
             const item = el('div', 'event-item card');
             const head = el('div', 'ev-head');
             head.append(el('span', null, r.ts), el('span', null, r.username));
             const status = r.success ? 'OK' : 'Fail';
-            item.append(head, el('div', 'ev-body', status + ' ' + (r.ip || '') + ' — ' + (r.reason || '')));
+            item.append(
+              head,
+              el('div', 'ev-body', status + ' ' + (r.ip || '') + ' — ' + (r.reason || '')),
+            );
             return item;
           });
           setEventsChildren(nodes);
         }
         if (!desktopMql.matches) activatePage('pageEvents');
       })
-      .catch(err => {
+      .catch((err) => {
         const cat = showApiError(err, 'Журнал');
         if (cat === 'abort') return;
         setEventsPlaceholder('events-error', INLINE_ERROR[cat] || INLINE_ERROR.unknown);
@@ -1033,15 +1074,15 @@
           method: 'POST',
           headers: { 'X-CSRFToken': getCSRF() },
         })
-          .then(r => {
+          .then((r) => {
             if (!r.ok) throw httpError(r.status, r.headers.get('Retry-After'));
             return r.json();
           })
-          .then(d => {
+          .then((d) => {
             toast(d.message || 'Тестовое оповещение отправлено', 'ok');
             fetchEvents();
           })
-          .catch(err => showApiError(err, 'Тестовое оповещение'))
+          .catch((err) => showApiError(err, 'Тестовое оповещение'))
           .finally(() => {
             test.removeAttribute('aria-busy');
             test.disabled = false;
@@ -1061,10 +1102,10 @@
 
     // ── EVENT FILTERS ──────────────────────────────────────────────────────
 
-    document.querySelectorAll('.filter-btn').forEach(btn => {
+    document.querySelectorAll('.filter-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         currentEventFilter = btn.dataset.filter;
-        document.querySelectorAll('.filter-btn').forEach(b => {
+        document.querySelectorAll('.filter-btn').forEach((b) => {
           b.classList.remove('active');
           b.setAttribute('aria-pressed', 'false');
         });
@@ -1079,7 +1120,7 @@
     const searchInput = $('eventsSearch');
     if (searchInput) {
       let searchTimeout;
-      searchInput.addEventListener('input', e => {
+      searchInput.addEventListener('input', (e) => {
         if (searchTimeout) clearTimeout(searchTimeout);
         searchTimeout = setTimeout(() => {
           currentEventSearch = e.target.value.trim();
@@ -1093,7 +1134,7 @@
 
   function bindPWA() {
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(e => log.warn('SW:', e));
+      navigator.serviceWorker.register('/sw.js').catch((e) => log.warn('SW:', e));
     }
 
     let deferredPrompt = null;
@@ -1101,7 +1142,7 @@
     const installBtn = $('installBtn');
     const iosHint = $('iosHint');
 
-    window.addEventListener('beforeinstallprompt', e => {
+    window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
       deferredPrompt = e;
       if (banner) banner.classList.add('show');
@@ -1111,7 +1152,7 @@
       installBtn.addEventListener('click', () => {
         if (!deferredPrompt) return;
         deferredPrompt.prompt();
-        deferredPrompt.userChoice.then(r => {
+        deferredPrompt.userChoice.then((r) => {
           if (r.outcome === 'accepted' && banner) banner.classList.remove('show');
           deferredPrompt = null;
         });
@@ -1126,8 +1167,9 @@
     // iOS Safari не поддерживает beforeinstallprompt — показываем подсказку
     // про "Поделиться → На экран Домой"
     const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
-    const isStandalone = window.matchMedia('(display-mode: standalone)').matches
-      || window.navigator.standalone === true;
+    const isStandalone =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      window.navigator.standalone === true;
     if (isIos && !isStandalone && iosHint) {
       iosHint.classList.add('show');
     }
@@ -1136,7 +1178,7 @@
   // ── Push ───────────────────────────────────────────────────────────────────
 
   function urlB64(b) {
-    const padding = '='.repeat((4 - b.length % 4) % 4);
+    const padding = '='.repeat((4 - (b.length % 4)) % 4);
     const r = atob((b + padding).replace(/-/g, '+').replace(/_/g, '/'));
     const arr = new Uint8Array(r.length);
     for (let i = 0; i < r.length; i++) arr[i] = r.charCodeAt(i);
@@ -1225,9 +1267,9 @@
     // мобильного на десктоп без перезагрузки показывал только одну страницу.
     applyDesktopMode(desktopMql.matches);
     if (desktopMql.addEventListener) {
-      desktopMql.addEventListener('change', e => applyDesktopMode(e.matches));
+      desktopMql.addEventListener('change', (e) => applyDesktopMode(e.matches));
     } else if (desktopMql.addListener) {
-      desktopMql.addListener(e => applyDesktopMode(e.matches));
+      desktopMql.addListener((e) => applyDesktopMode(e.matches));
     }
 
     // Обработчик скролла для обновления активной кнопки в хедере
@@ -1238,8 +1280,8 @@
       scrollTimeout = requestAnimationFrame(() => {
         const sections = ['pageDash', 'pageCharts', 'pageEvents', 'pageActions'];
         let currentSection = 'pageDash';
-        
-        sections.forEach(sectionId => {
+
+        sections.forEach((sectionId) => {
           const section = document.getElementById(sectionId);
           if (section) {
             const rect = section.getBoundingClientRect();
@@ -1249,9 +1291,9 @@
             }
           }
         });
-        
+
         // Обновляем активную кнопку
-        document.querySelectorAll('.header-nav-item').forEach(btn => {
+        document.querySelectorAll('.header-nav-item').forEach((btn) => {
           btn.classList.toggle('active', btn.dataset.scroll === currentSection);
         });
       });
