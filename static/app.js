@@ -269,11 +269,11 @@
     // и получается двойной пустой индикатор.
     var hv = $('healthVal');
     if (hv) hv.classList.remove('hidden');
+    // Снимаем только skeleton-класс. HTML-атрибут hidden остаётся:
+    // им управляет tickFreshness, показывая чип только при возрасте
+    // > FRESH_HIDE_MS, чтобы не мигать на нормальной 1Hz-каденсе SSE.
     var fresh = $('freshness');
-    if (fresh) {
-      fresh.classList.remove('hidden');
-      fresh.removeAttribute('hidden');
-    }
+    if (fresh) fresh.classList.remove('hidden');
   }
 
   function markSkeletonsStale() {
@@ -602,6 +602,38 @@
     }
   }
 
+  /**
+   * Заливает в график сразу хвост массива (последние MAX_PTS точек) и
+   * перерисовывает один раз. Используется на старте: после reload браузер
+   * не помнит ничего, и без seed'а график 2 минуты заполняется по 1 точке
+   * в секунду из SSE. /api/data отдаёт историю in-memory ring buffer'а.
+   */
+  function seedChart(chart, labels, data) {
+    if (!chart || !Array.isArray(labels) || !labels.length) return;
+    const start = Math.max(0, labels.length - MAX_PTS);
+    chart.data.labels = labels.slice(start);
+    chart.data.datasets[0].data = data.slice(start);
+    chart.update('none');
+  }
+
+  function seedCharts() {
+    return apiFetch('/api/data')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d || d.status === 'no_data' || !Array.isArray(d.time)) return;
+        seedChart(charts.vibration, d.time, d.vibration);
+        seedChart(charts.temperature, d.time, d.temperature);
+        seedChart(charts.pressure, d.time, d.pressure);
+        seedChart(charts.suction_pressure, d.time, d.suction_pressure);
+        seedChart(charts.current, d.time, d.current);
+        seedChart(charts.health, d.time, d.health);
+      })
+      .catch((err) => {
+        // Тихо: SSE наполнит графики как раньше, просто медленнее.
+        log.warn('seed:', err);
+      });
+  }
+
   function addPt(chart, label, value) {
     if (!chart) return;
     chart.data.labels.push(label);
@@ -632,6 +664,11 @@
   // задолго до того, как connStatus сам переключится в «Offline».
   const SSE_STALE_MS = 30000;
   const FRESHNESS_TICK_MS = 1000;
+  // Ниже этого порога счётчик скрыт. Иначе на нормальной 1Hz-каденсе
+  // SSE он мигает между «0 сек назад» и «1 сек назад» в зависимости от
+  // фазового сдвига тика и фрейма — визуальный шум без полезного сигнала.
+  // Watchdog показывает себя только когда есть о чём сообщить.
+  const FRESH_HIDE_MS = 5000;
   // Reconnect backoff: BASE * FACTOR^retry, ограниченный CAP'ом, retry
   // считается не выше MAX_RETRIES — иначе sseRetry бы рос безгранично и
   // занимал память (мелочь, но «корректно по контракту переменной»).
@@ -659,6 +696,11 @@
     const el = $('freshness');
     if (!el || !lastDataAt) return;
     const age = Date.now() - lastDataAt;
+    if (age < FRESH_HIDE_MS) {
+      el.hidden = true;
+      return;
+    }
+    el.hidden = false;
     el.textContent = formatFreshness(age);
     el.classList.toggle('is-stale', age > SSE_STALE_MS);
   }
@@ -1464,7 +1506,10 @@
       });
     });
 
-    connectSSE();
+    // Сначала seed графиков из /api/data, потом открываем SSE.
+    // Иначе live-фрейм может прилететь в середине seed'а и точки уйдут не
+    // по порядку. .finally — чтобы SSE открылся даже если seed упал.
+    seedCharts().finally(() => connectSSE());
     fetchEvents();
     if (!document.hidden) startEventsPolling();
 
