@@ -134,6 +134,14 @@ self.addEventListener('notificationclick', (event) => {
   if (event.action === 'dismiss') return;
 
   const url = event.notification.data?.url || '/';
+  try {
+    const parsed = new URL(url, self.location.origin);
+    var safeUrl = parsed.origin === self.location.origin
+      ? parsed.pathname + parsed.search
+      : '/';
+  } catch (_) {
+    var safeUrl = '/';
+  }
 
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
@@ -144,7 +152,7 @@ self.addEventListener('notificationclick', (event) => {
         }
       }
       // Иначе — открыть новое
-      return clients.openWindow(url);
+      return clients.openWindow(safeUrl);
     }),
   );
 });

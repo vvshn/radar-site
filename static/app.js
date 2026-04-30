@@ -63,6 +63,21 @@
     return document.getElementById(id);
   }
 
+  function setText(id, text) {
+    var el = $(id);
+    if (el) el.textContent = text;
+  }
+
+  function setAttr(id, attr, val) {
+    var el = $(id);
+    if (el) el.setAttribute(attr, val);
+  }
+
+  function setStyle(id, prop, val) {
+    var el = $(id);
+    if (el) el.style[prop] = val;
+  }
+
   /**
    * Создаёт элемент без риска HTML-инъекции: className и textContent — оба
    * рассматриваются как литералы, никакие символы не интерпретируются как
@@ -292,11 +307,16 @@
 
   function ensureToastContainer() {
     if (toastContainer) return toastContainer;
-    toastContainer = document.createElement('div');
-    toastContainer.className = 'toast-container';
-    toastContainer.setAttribute('role', 'status');
-    toastContainer.setAttribute('aria-live', 'polite');
-    document.body.appendChild(toastContainer);
+    toastContainer = $('toastContainer');
+    if (!toastContainer) {
+      toastContainer = document.createElement('div');
+      toastContainer.id = 'toastContainer';
+      toastContainer.className = 'toast-container';
+      toastContainer.setAttribute('role', 'region');
+      toastContainer.setAttribute('aria-live', 'polite');
+      toastContainer.setAttribute('aria-label', '\u0423\u0432\u0435\u0434\u043e\u043c\u043b\u0435\u043d\u0438\u044f');
+      document.body.appendChild(toastContainer);
+    }
     return toastContainer;
   }
 
@@ -311,10 +331,11 @@
     el.className = 'toast toast-' + (kind || 'info');
     el.textContent = message;
     c.appendChild(el);
+    requestAnimationFrame(() => { el.classList.add('show'); });
     setTimeout(() => {
-      el.style.opacity = '0';
-      el.style.transition = 'opacity .2s';
-      setTimeout(() => el.remove(), 220);
+      el.classList.add('removing');
+      el.addEventListener('transitionend', () => el.remove(), { once: true });
+      setTimeout(() => el.remove(), 400);
     }, timeout || 3500);
   }
 
@@ -773,7 +794,12 @@
     sse.onerror = () => {
       updateConn('err');
       sse.close();
-      sseRetry = Math.min(sseRetry + 1, SSE_BACKOFF_MAX_RETRIES);
+      sseRetry++;
+      if (sseRetry > SSE_BACKOFF_MAX_RETRIES) {
+        sse = null;
+        toast('\u0421\u043e\u0435\u0434\u0438\u043d\u0435\u043d\u0438\u0435 \u043f\u043e\u0442\u0435\u0440\u044f\u043d\u043e', 'error', 0);
+        return;
+      }
       const delay = Math.min(
         SSE_BACKOFF_BASE_MS * Math.pow(SSE_BACKOFF_FACTOR, sseRetry),
         SSE_BACKOFF_CAP_MS,
@@ -858,20 +884,18 @@
 
   function updateUI(d) {
     hideSkeletons();
-    const h = d.health;
-    const hv = $('healthVal');
-    hv.textContent = h.toFixed(1);
-    hv.style.color = hColor(h);
+    var h = d.health;
+    setText('healthVal', h.toFixed(1));
+    setStyle('healthVal', 'color', hColor(h));
 
-    // Динамический title — оператору проще найти нужную вкладку среди
-    // десятка открытых: «RADAR — 72%» вместо одинаковых «RADAR».
-    document.title = 'RADAR — ' + h.toFixed(0) + '%';
+    var newTitle = 'RADAR \u2014 ' + h.toFixed(0) + '%';
+    if (document.title !== newTitle) document.title = newTitle;
 
-    const offset = RING_CIRC * (1 - h / 100);
-    $('ringFill').setAttribute('stroke-dashoffset', offset);
-    $('ringGlow').setAttribute('stroke-dashoffset', offset);
+    var offset = RING_CIRC * (1 - h / 100);
+    setAttr('ringFill', 'stroke-dashoffset', offset);
+    setAttr('ringGlow', 'stroke-dashoffset', offset);
 
-    const gc =
+    var gc =
       h >= 75
         ? gradColors[75]
         : h >= 50
@@ -879,28 +903,28 @@
           : h >= 25
             ? gradColors[25]
             : gradColors[0];
-    $('rgStop1').setAttribute('stop-color', gc[0]);
-    $('rgStop2').setAttribute('stop-color', gc[1]);
+    setAttr('rgStop1', 'stop-color', gc[0]);
+    setAttr('rgStop2', 'stop-color', gc[1]);
 
-    const badge = $('statusBadge');
-    badge.textContent = d.status;
-    badge.style.color = stColors[d.status] || 'var(--text)';
-    badge.style.background = stBg[d.status] || 'var(--surface)';
-    badge.style.borderColor = 'transparent';
-    badge.setAttribute('aria-label', 'Статус: ' + d.status);
+    var badge = $('statusBadge');
+    if (badge) {
+      badge.textContent = d.status;
+      badge.style.color = stColors[d.status] || 'var(--text)';
+      badge.style.background = stBg[d.status] || 'var(--surface)';
+      badge.style.borderColor = 'transparent';
+      badge.setAttribute('aria-label', 'Статус: ' + d.status);
+    }
 
-    // ВАЖНО: бэкенд возвращает prediction_hours, не prediction.
-    // Старый код использовал d.prediction → undefined → "—".
-    const ph = d.prediction_hours;
-    $('predVal').textContent = ph !== null && ph !== undefined ? ph + ' ч' : '—';
-    $('degVal').textContent = (d.degradation * 100).toFixed(2) + '%';
-    $('ifVal').textContent = d.if_score !== undefined ? d.if_score.toFixed(3) : '—';
+    var ph = d.prediction_hours;
+    setText('predVal', ph !== null && ph !== undefined ? ph + ' \u0447' : '\u2014');
+    setText('degVal', (d.degradation * 100).toFixed(2) + '%');
+    setText('ifVal', d.if_score !== undefined ? d.if_score.toFixed(3) : '\u2014');
 
-    $('vVib').textContent = d.vibration.toFixed(3);
-    $('vTemp').textContent = d.temperature.toFixed(1);
-    $('vPres').textContent = d.pressure.toFixed(2);
-    $('vSuct').textContent = d.suction_pressure.toFixed(2);
-    $('vCurr').textContent = d.current.toFixed(2);
+    setText('vVib', d.vibration.toFixed(3));
+    setText('vTemp', d.temperature.toFixed(1));
+    setText('vPres', d.pressure.toFixed(2));
+    setText('vSuct', d.suction_pressure.toFixed(2));
+    setText('vCurr', d.current.toFixed(2));
 
     addPt(charts.vibration, d.time, d.vibration);
     addPt(charts.temperature, d.time, d.temperature);
