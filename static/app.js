@@ -847,12 +847,12 @@
       typeof d === 'object' &&
       typeof d.time === 'string' &&
       typeof d.status === 'string' &&
-      typeof d.health === 'number' &&
-      typeof d.vibration === 'number' &&
-      typeof d.temperature === 'number' &&
-      typeof d.pressure === 'number' &&
-      typeof d.suction_pressure === 'number' &&
-      typeof d.current === 'number'
+      Number.isFinite(d.health) &&
+      Number.isFinite(d.vibration) &&
+      Number.isFinite(d.temperature) &&
+      Number.isFinite(d.pressure) &&
+      Number.isFinite(d.suction_pressure) &&
+      Number.isFinite(d.current)
     );
   }
 
@@ -1497,11 +1497,7 @@
     // Раньше isDesktop вычислялся один раз, поэтому переход с
     // мобильного на десктоп без перезагрузки показывал только одну страницу.
     applyDesktopMode(desktopMql.matches);
-    if (desktopMql.addEventListener) {
-      desktopMql.addEventListener('change', (e) => applyDesktopMode(e.matches));
-    } else if (desktopMql.addListener) {
-      desktopMql.addListener((e) => applyDesktopMode(e.matches));
-    }
+    desktopMql.addEventListener('change', (e) => applyDesktopMode(e.matches));
 
     // Обработчик скролла для обновления активной кнопки в хедере
     let scrollTimeout;
@@ -1516,19 +1512,17 @@
           const section = document.getElementById(sectionId);
           if (section) {
             const rect = section.getBoundingClientRect();
-            // Секция считается видимой, если её верхняя часть в верхней половине экрана
             if (rect.top <= 200) {
               currentSection = sectionId;
             }
           }
         });
 
-        // Обновляем активную кнопку
         document.querySelectorAll('.header-nav-item').forEach((btn) => {
           btn.classList.toggle('active', btn.dataset.scroll === currentSection);
         });
       });
-    });
+    }, { passive: true });
 
     // Сначала seed графиков из /api/data, потом открываем SSE.
     // Иначе live-фрейм может прилететь в середине seed'а и точки уйдут не

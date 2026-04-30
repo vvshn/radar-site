@@ -92,7 +92,12 @@ self.addEventListener('fetch', (event) => {
           networkPromise.catch(() => {});
           return cached;
         }
-        return networkPromise.catch(() => caches.match('/static/offline.html'));
+        return networkPromise.catch(() => {
+          if (event.request.destination === 'document') {
+            return caches.match('/static/offline.html');
+          }
+          return new Response('Offline', { status: 503, statusText: 'Service Unavailable' });
+        });
       }),
     ),
   );
