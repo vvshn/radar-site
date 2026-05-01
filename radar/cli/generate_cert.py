@@ -21,7 +21,7 @@ except ImportError:
     print("Выполните: pip install cryptography")
     sys.exit(1)
 
-from config import CERT_FILE, KEY_FILE
+from radar.config import CERT_FILE, KEY_FILE
 
 
 def generate() -> None:

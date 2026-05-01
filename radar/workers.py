@@ -30,14 +30,14 @@ import threading
 import time
 from datetime import datetime, timezone
 
-import config as cfg
+from radar import config as cfg
 
-from anomaly_detector import AlertLevel, AnomalyDetector
-from data_simulator import PumpSimulator
-from database import get_db, q
-from monitoring_system import MonitoringRecord, MonitoringSystem
-from push_manager import send_push_to_all
-from telegram_bot import TelegramBot, make_alert_callback
+from radar.core.anomaly_detector import AlertLevel, AnomalyDetector
+from radar.core.data_simulator import PumpSimulator
+from radar.database import get_db, q
+from radar.core.monitoring_system import MonitoringRecord, MonitoringSystem
+from radar.integrations.push_manager import send_push_to_all
+from radar.integrations.telegram_bot import TelegramBot, make_alert_callback
 
 from radar import state
 from radar.auth import _purge_login_attempts
@@ -188,7 +188,7 @@ def _register_bot_commands() -> None:
         return
 
     def status_cb() -> str:
-        from telegram_bot import md2_escape
+        from radar.integrations.telegram_bot import md2_escape
         with _lock:
             if not _history:
                 return md2_escape("\u26a0\ufe0f Данных пока нет")
@@ -206,7 +206,7 @@ def _register_bot_commands() -> None:
         )
 
     def health_cb() -> str:
-        from telegram_bot import md2_escape
+        from radar.integrations.telegram_bot import md2_escape
         with _lock:
             if not _history:
                 return md2_escape("\u26a0\ufe0f Данных пока нет")
@@ -220,7 +220,7 @@ def _register_bot_commands() -> None:
                 f"\U0001f4ca `{md2_escape(f'{last[6]:.1f}')}` / 100\n{pred_str}")
 
     def events_cb() -> str:
-        from telegram_bot import md2_escape
+        from radar.integrations.telegram_bot import md2_escape
         try:
             with get_db() as cur:
                 cur.execute(q("SELECT time, type, message FROM events ORDER BY id DESC LIMIT 5"))
@@ -240,7 +240,7 @@ def _register_bot_commands() -> None:
             return md2_escape("\u26a0\ufe0f Ошибка чтения")
 
     def reset_cb() -> str:
-        from telegram_bot import md2_escape
+        from radar.integrations.telegram_bot import md2_escape
         if state._system:
             state._system.detector.reset()
             return md2_escape("\U0001f504 Детектор сброшен")

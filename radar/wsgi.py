@@ -11,7 +11,7 @@ Flask-сервера, который не предназначен для produc
 
 import os
 
-from web_dashboard import app, init_app, shutdown
+from radar.app import app, init_app, shutdown
 
 _VALID_FAILURE_MODES = ("bearing", "seal", "overload")
 

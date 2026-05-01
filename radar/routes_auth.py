@@ -14,8 +14,8 @@ import logging
 import time
 from typing import Optional
 
-import config as cfg
-from auth import hash_password, verify_password
+from radar import config as cfg
+from radar.password import hash_password, verify_password
 from flask import redirect, render_template, request, session, url_for
 
 from radar.auth import (

@@ -14,7 +14,7 @@ security-модель, в одно место, чтобы регрессии с�
 
 import pytest
 
-import config as cfg
+from radar import config as cfg
 from tests.conftest import login
 
 
@@ -63,7 +63,7 @@ class TestLockout:
             login(client_no_csrf, password="wrong")
         r = login(client_no_csrf)
         assert r.status_code == 302
-        from web_dashboard import _login_attempts
+        from radar.app import _login_attempts
         assert all(len(v) == 0 for v in _login_attempts.values())
 
 
@@ -78,7 +78,7 @@ class TestTimingMitigation:
     def test_unknown_user_still_hashes(self, client_no_csrf, monkeypatch):
         calls = []
         import radar.routes_auth as ra
-        import web_dashboard as wd
+        import radar.app as wd
         real_verify = ra.verify_password
 
         def counting_verify(pw, hsh):
@@ -99,7 +99,7 @@ class TestTimingMitigation:
     def test_dummy_hash_is_bcrypt(self):
         # sanity: _DUMMY_HASH — валидный bcrypt-хэш, иначе timing-mitigation
         # дегенерирует в no-op.
-        from web_dashboard import _DUMMY_HASH
+        from radar.app import _DUMMY_HASH
         assert _DUMMY_HASH.startswith("$2"), "ожидается bcrypt-хэш ($2b$/$2a$)"
 
 
@@ -167,8 +167,8 @@ class TestSessionCookie:
         # через инспекцию исходника, без reload — reload сбрасывает глобалки
         # и ломает остальные тесты в прогоне.
         import inspect
-        import web_dashboard
-        src = inspect.getsource(web_dashboard)
+        import radar.app
+        src = inspect.getsource(radar.app)
         assert "SESSION_COOKIE_SECURE=True" in src.replace(" ", ""), \
             "Дефолт SESSION_COOKIE_SECURE=True не должен ослабляться"
 

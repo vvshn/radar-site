@@ -8,7 +8,7 @@ from collections import defaultdict, deque
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional
 
-from anomaly_detector import AlertLevel, AnomalyDetector, AnomalyReport
+from radar.core.anomaly_detector import AlertLevel, AnomalyDetector, AnomalyReport
 
 logger = logging.getLogger(__name__)
 

@@ -19,8 +19,8 @@ import os
 import secrets
 import sys
 
-from auth import hash_password
-from config import USERS_FILE, MIN_PASSWORD_LEN
+from radar.password import hash_password
+from radar.config import USERS_FILE, MIN_PASSWORD_LEN
 
 ROLES = {
     "admin":    "Администратор — полный доступ",

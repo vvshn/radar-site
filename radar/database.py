@@ -9,7 +9,7 @@ import logging
 import threading
 from contextlib import contextmanager
 
-import config as cfg
+from radar import config as cfg
 
 logger = logging.getLogger(__name__)
 

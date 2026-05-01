@@ -17,7 +17,7 @@ import time
 
 import pytest
 
-import config as cfg
+from radar import config as cfg
 from tests.conftest import login
 
 
@@ -76,7 +76,7 @@ class TestBruteForce:
         r = login(client_no_csrf)
         assert r.status_code == 302
         # После успешного логина счётчик должен быть сброшен
-        from web_dashboard import _login_attempts
+        from radar.app import _login_attempts
         assert all(len(v) == 0 for v in _login_attempts.values())
 
 
@@ -240,7 +240,7 @@ class TestCSPReport:
 
     def test_accepts_legacy_report(self, client, caplog):
         import logging
-        caplog.set_level(logging.WARNING, logger="web_dashboard")
+        caplog.set_level(logging.WARNING, logger="radar.app")
         r = client.post(
             "/api/csp-report",
             json=self._LEGACY_REPORT,
@@ -252,7 +252,7 @@ class TestCSPReport:
 
     def test_accepts_reporting_api_list(self, client, caplog):
         import logging
-        caplog.set_level(logging.WARNING, logger="web_dashboard")
+        caplog.set_level(logging.WARNING, logger="radar.app")
         payload = [{
             "type": "csp-violation",
             "age":  10,
@@ -311,7 +311,7 @@ class TestCSPReport:
 
     def test_long_fields_truncated(self, client, caplog):
         import logging
-        caplog.set_level(logging.WARNING, logger="web_dashboard")
+        caplog.set_level(logging.WARNING, logger="radar.app")
         long = "A" * 5000
         payload = {"csp-report": {
             "document-uri":       long,
@@ -350,7 +350,7 @@ class TestPDFReport:
 
     def test_engineer_returns_pdf(self, client_no_csrf):
         """При установленном reportlab engineer получает корректный PDF."""
-        from web_dashboard import _REPORTLAB
+        from radar.app import _REPORTLAB
         if not _REPORTLAB:
             pytest.skip("reportlab не установлен")
         login(client_no_csrf, username="engineer", password="engineer-pass-123")
@@ -367,7 +367,7 @@ class TestPDFReport:
 
     def test_admin_pdf_with_history(self, client_no_csrf):
         """При непустой истории PDF всё ещё валиден (ветка с таблицей+графиком)."""
-        from web_dashboard import _REPORTLAB, _history, _lock
+        from radar.app import _REPORTLAB, _history, _lock
         if not _REPORTLAB:
             pytest.skip("reportlab не установлен")
         with _lock:
@@ -403,7 +403,7 @@ class TestSSE:
 
     def test_stream_returns_event_stream(self, client_no_csrf):
         """После логина /stream отдаёт text/event-stream с первым 'connected'."""
-        from web_dashboard import _stop_event
+        from radar.app import _stop_event
         login(client_no_csrf)
         # Заставляем генератор выйти сразу после первого chunk'а,
         # чтобы test_client не завис на q.get(timeout=15).
@@ -422,7 +422,7 @@ class TestSSE:
 
     def test_stream_rejects_on_per_ip_limit(self, client_no_csrf, monkeypatch):
         """При превышении MAX_SSE_PER_IP возвращается 429."""
-        from web_dashboard import _sse_lock, _sse_queues, _sse_ip_map
+        from radar.app import _sse_lock, _sse_queues, _sse_ip_map
         import queue as _q
 
         monkeypatch.setattr(cfg, "MAX_SSE_PER_IP", 1)
@@ -447,7 +447,7 @@ class TestSSE:
 
     def test_stream_rejects_on_global_limit(self, client_no_csrf, monkeypatch):
         """При достижении MAX_SSE_TOTAL возвращается 429."""
-        from web_dashboard import _sse_lock, _sse_queues, _sse_ip_map
+        from radar.app import _sse_lock, _sse_queues, _sse_ip_map
         import queue as _q
 
         monkeypatch.setattr(cfg, "MAX_SSE_TOTAL", 1)
@@ -473,7 +473,7 @@ class TestSSE:
         после истечения. Теперь проверка на КАЖДОЙ итерации — SSE
         должен завершиться первым же циклом с явным событием session_expired.
         """
-        import web_dashboard as wd
+        import radar.app as wd
 
         login(client_no_csrf)
         # 1) Выполняем запрос — декоратор пройдёт на реальном time.time(),
@@ -501,7 +501,7 @@ class TestSSE:
         Таймаут сессии должен проверяться на каждой итерации, без счётчика.
         """
         import inspect
-        from web_dashboard import stream
+        from radar.app import stream
         src = inspect.getsource(stream)
         assert "cnt % 60" not in src, \
             "Проверка session timeout не должна быть лимитирована счётчиком"
@@ -514,7 +514,7 @@ class TestAPIEndpoints:
     """Положительные ответы API для авторизованных пользователей."""
 
     def test_api_data_no_history(self, client_no_csrf):
-        from web_dashboard import _history, _lock
+        from radar.app import _history, _lock
         with _lock:
             _history.clear()
         login(client_no_csrf)

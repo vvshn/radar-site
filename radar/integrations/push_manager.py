@@ -21,8 +21,8 @@ try:
 except ImportError:
     _WEBPUSH_OK = False
 
-import config as cfg
-from database import get_db, q, upsert_sub
+from radar import config as cfg
+from radar.database import get_db, q, upsert_sub
 
 logger = logging.getLogger(__name__)
 

@@ -223,7 +223,7 @@ def create_bot_from_env() -> Optional["TelegramBot"]:
 
 def make_alert_callback(bot: "TelegramBot"):
     """Создаёт callback для MonitoringSystem, отправляющий алерты в Telegram."""
-    from monitoring_system import MonitoringRecord
+    from radar.core.monitoring_system import MonitoringRecord
 
     def _cb(record: MonitoringRecord) -> None:
         r = record.report

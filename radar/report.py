@@ -23,7 +23,7 @@ from typing import List
 
 from flask import Flask, jsonify, send_file, session
 
-import config as cfg
+from radar import config as cfg
 
 from radar import state
 from radar.auth import requires_permission

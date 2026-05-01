@@ -35,7 +35,7 @@ import time
 
 from flask import Flask, Response, jsonify, session, stream_with_context
 
-import config as cfg
+from radar import config as cfg
 
 from radar.auth import _get_client_ip, login_required
 from radar.state import (

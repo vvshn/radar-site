@@ -41,23 +41,23 @@ signal.signal(signal.SIGTERM, _handle_signal)
 
 
 def _ensure_users() -> None:
-    from init_users import create_default_users
+    from radar.cli.init_users import create_default_users
     create_default_users()
 
 
 def _ensure_ssl() -> tuple:
-    from config import CERT_FILE, KEY_FILE
+    from radar.config import CERT_FILE, KEY_FILE
     if not os.path.exists(CERT_FILE) or not os.path.exists(KEY_FILE):
         logger.info("SSL-сертификат не найден — генерирую...")
-        from generate_cert import generate
+        from radar.cli.generate_cert import generate
         generate()
     return CERT_FILE, KEY_FILE
 
 
 def run_console(args: argparse.Namespace) -> None:
-    from anomaly_detector import AlertLevel, AnomalyDetector
-    from data_simulator import PumpSimulator
-    from monitoring_system import MonitoringRecord, MonitoringSystem
+    from radar.core.anomaly_detector import AlertLevel, AnomalyDetector
+    from radar.core.data_simulator import PumpSimulator
+    from radar.core.monitoring_system import MonitoringRecord, MonitoringSystem
 
     simulator = PumpSimulator(failure_mode=args.mode, degradation_rate=args.rate)
     detector  = AnomalyDetector(window_size=30)
@@ -75,7 +75,7 @@ def run_console(args: argparse.Namespace) -> None:
 
     system.add_alert_callback(console_alert)
 
-    from telegram_bot import TelegramBot, make_alert_callback
+    from radar.integrations.telegram_bot import TelegramBot, make_alert_callback
     bot = TelegramBot.from_env()
     if bot:
         if bot.allowed_chat_id:
@@ -108,7 +108,7 @@ def run_console(args: argparse.Namespace) -> None:
 
 def run_web(args: argparse.Namespace) -> None:
     # FIX #7: init_app вместо двойной инициализации
-    from web_dashboard import app, init_app, shutdown
+    from radar.app import app, init_app, shutdown
     init_app(
         failure_mode=args.mode,
         degradation_rate=args.rate,

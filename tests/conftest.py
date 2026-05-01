@@ -12,8 +12,8 @@ import time
 
 import pytest
 
-import config as cfg
-from auth import hash_password
+from radar import config as cfg
+from radar.password import hash_password
 
 
 @pytest.fixture
@@ -27,7 +27,7 @@ def app_ctx(tmp_path, monkeypatch):
     monkeypatch.setattr(cfg, "DATABASE_URL", "")  # форсим SQLite
 
     # Сбрасываем состояние пула БД, чтобы пересоздался под новым путём
-    import database
+    from radar import database
     monkeypatch.setattr(database, "_pool", None)
     monkeypatch.setattr(database, "BACKEND", "sqlite")
     database.init_schema()
@@ -42,7 +42,7 @@ def app_ctx(tmp_path, monkeypatch):
     }
     users_file.write_text(json.dumps(users), encoding="utf-8")
 
-    from web_dashboard import app, limiter
+    from radar.app import app, limiter
     from radar import state
     # Сбрасываем всю мутабельную часть radar.state (history, sse-очереди,
     # брутфорс-счётчик, alert counts, pwa cache, db-writer queue, stop_event).

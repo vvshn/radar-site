@@ -24,9 +24,8 @@ import threading
 
 from flask import Flask, jsonify, render_template
 
-import config as cfg
-
-from database import close_pool, init_schema
+from radar import config as cfg
+from radar.database import close_pool, init_schema
 
 from radar import state
 from radar.auth import _restore_login_attempts

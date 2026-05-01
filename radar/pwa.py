@@ -21,8 +21,8 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from matplotlib.patches import Circle
 
-from push_manager import get_public_key as get_vapid_public_key
-from push_manager import save_subscription
+from radar.integrations.push_manager import get_public_key as get_vapid_public_key
+from radar.integrations.push_manager import save_subscription
 
 from radar.auth import login_required
 from radar.state import _PWA_ICON_CACHE_MAX, _pwa_icon_cache, _pwa_icon_lock

@@ -5,8 +5,8 @@ tests/test_basic.py — базовые тесты системы РАДАР.
 """
 
 import pytest
-from data_simulator import PumpSimulator
-from anomaly_detector import AnomalyDetector, AlertLevel
+from radar.core.data_simulator import PumpSimulator
+from radar.core.anomaly_detector import AnomalyDetector, AlertLevel
 
 
 class TestPumpSimulator:
@@ -102,7 +102,7 @@ class TestAnomalyDetector:
 
 class TestMonitoringSystem:
     def test_process(self):
-        from monitoring_system import MonitoringSystem
+        from radar.core.monitoring_system import MonitoringSystem
         det = AnomalyDetector()
         ms = MonitoringSystem(det)
         data = {"vibration": 2.0, "temperature": 55.0, "pressure": 16.5,
@@ -112,7 +112,7 @@ class TestMonitoringSystem:
         assert record.report.health >= 0
 
     def test_history(self):
-        from monitoring_system import MonitoringSystem
+        from radar.core.monitoring_system import MonitoringSystem
         det = AnomalyDetector()
         ms = MonitoringSystem(det, history_size=10)
         data = {"vibration": 2.0, "temperature": 55.0, "pressure": 16.5,
@@ -122,7 +122,7 @@ class TestMonitoringSystem:
         assert len(ms.history) == 10
 
     def test_callback(self):
-        from monitoring_system import MonitoringSystem
+        from radar.core.monitoring_system import MonitoringSystem
         det = AnomalyDetector(window_size=5)
         ms = MonitoringSystem(det, alert_cooldown=0)
         alerts = []
@@ -149,21 +149,21 @@ class TestMonitoringSystem:
 
 class TestSafeUrl:
     def test_valid_path(self):
-        from web_dashboard import _safe_next_url
+        from radar.app import _safe_next_url
         assert _safe_next_url("/dashboard") == "/dashboard"
         assert _safe_next_url("/") == "/"
 
     def test_blocks_external(self):
-        from web_dashboard import _safe_next_url
+        from radar.app import _safe_next_url
         assert _safe_next_url("http://evil.com") == "/"
         assert _safe_next_url("https://evil.com/path") == "/"
         assert _safe_next_url("//evil.com") == "/"
 
     def test_blocks_relative(self):
-        from web_dashboard import _safe_next_url
+        from radar.app import _safe_next_url
         assert _safe_next_url("evil.com") == "/"
         assert _safe_next_url("") == "/"
 
     def test_blocks_javascript(self):
-        from web_dashboard import _safe_next_url
+        from radar.app import _safe_next_url
         assert _safe_next_url("javascript:alert(1)") == "/"

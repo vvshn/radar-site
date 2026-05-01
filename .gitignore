@@ -83,12 +83,13 @@ docker-compose.override.yml
 *.pdf
 ~$*
 
-# ── Скрипты генерации аудит-отчётов (локальные артефакты, не для репо) ──────
+# ── Временные артефакты ─────────────────────────────────────────────────────
 build_frontend_audit_docx.py
 generate_audit_report.py
 AUDIT_REPORT.md
 RADAR_Backend_Audit_Report.docx
 frontend_audit_report.docx
+structure
 
 # Auto Claude data directory
 .auto-claude/

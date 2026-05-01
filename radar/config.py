@@ -44,7 +44,7 @@ def _clamp(name: str, value: int, lo: int, hi: int | None = None) -> int:
     return clamped
 
 
-PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
+PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # ── Пути к файлам ──────────────────────────────────────────────────────────
 USERS_FILE      = os.path.join(PROJECT_DIR, "users.json")

@@ -26,8 +26,8 @@ from urllib.parse import urlparse
 
 from flask import jsonify, redirect, render_template, request, session, url_for
 
-import config as cfg
-from database import get_db, q
+from radar import config as cfg
+from radar.database import get_db, q
 from radar.state import (
     ROLE_PERMISSIONS,
     _login_attempts,

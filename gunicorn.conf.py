@@ -41,7 +41,7 @@ loglevel = os.getenv("GUNICORN_LOGLEVEL", "info")
 def worker_exit(server, worker):
     """Корректно останавливаем фоновые потоки и закрываем пул БД."""
     try:
-        from web_dashboard import shutdown
+        from radar.app import shutdown
         shutdown()
     except Exception as exc:
         worker.log.error("worker_exit shutdown error: %s", exc)

@@ -19,8 +19,8 @@ import time
 
 from flask import Flask, jsonify, render_template, session
 
-from anomaly_detector import AlertLevel
-from database import get_db, q
+from radar.core.anomaly_detector import AlertLevel
+from radar.database import get_db, q
 
 from radar import state
 from radar.auth import _has_permission, login_required, requires_permission

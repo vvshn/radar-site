@@ -13,7 +13,7 @@ import hashlib
 
 import bcrypt
 
-import config as cfg
+from radar import config as cfg
 
 
 def _bcrypt_prehash(password: str) -> bytes:

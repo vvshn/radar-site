@@ -85,14 +85,17 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 # оставлен на случай, если сторонний код импортирует через web_dashboard.
 from radar.routes_auth import verify_password  # noqa: F401
 
-import config as cfg
+from radar import config as cfg
 
 logger = logging.getLogger(__name__)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Flask
 # ─────────────────────────────────────────────────────────────────────────────
-app = Flask(__name__)
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+app = Flask(__name__,
+            template_folder=os.path.join(_ROOT, "templates"),
+            static_folder=os.path.join(_ROOT, "static"))
 # Принудительно отключаем debug — Werkzeug debugger даёт удалённое
 # выполнение кода. Переменная FLASK_DEBUG не должна влиять.
 app.debug = False

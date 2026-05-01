@@ -29,9 +29,9 @@ import time
 from collections import OrderedDict, defaultdict, deque
 from typing import Dict, List, Optional
 
-import config as cfg
-from anomaly_detector import AlertLevel
-from auth import hash_password
+from radar import config as cfg
+from radar.core.anomaly_detector import AlertLevel
+from radar.password import hash_password
 
 # ── reportlab ────────────────────────────────────────────────────────────────
 # Проверка доступности reportlab выполняется один раз при import. Роут /report
