@@ -6,7 +6,6 @@ DATABASE_URL = ""                                         → SQLite (разра
 """
 
 import logging
-import re
 import threading
 from contextlib import contextmanager
 
@@ -72,7 +71,7 @@ def get_db():
 
     Использование:
         with get_db() as cur:
-            cur.execute(q("SELECT * FROM t WHERE id=?"), (42,))
+            cur.execute(q("SELECT * FROM t WHERE id=%s"), (42,))
             rows = cur.fetchall()
     """
     if BACKEND == "pg":
@@ -107,30 +106,24 @@ def get_db():
             cur.close()
 
 
-# Строковый литерал SQL: 'текст', с поддержкой SQL-стандартного '' как
-# экранированной кавычки внутри ('O''Brien'). Наивный посимвольный парсер
-# ломается на '', переключая in_quote на каждый апостроф и искажая замены
-# ? → %s в хвосте запроса.
-_SQL_STRING_RE = re.compile(r"'(?:[^']|'')*'")
+# q() — SQL-адаптер. Конвенция: все SQL-строки пишутся с %s (PostgreSQL).
+# Для SQLite q() делает простой replace('%s', '?') — без регекспов.
+# %s не встречается в SQL-литералах (в отличие от '?'), поэтому
+# простой replace безопасен и не ломается на сложных конструкциях.
+_PLACEHOLDER_PG = "%s"
+_PLACEHOLDER_SQLITE = "?"
 
 
 def q(sql: str) -> str:
-    """Адаптация SQL: ? → %s для PostgreSQL.
+    """Адаптация SQL: %s → ? для SQLite.
 
-    Замены не применяются внутри строковых литералов, чтобы не ломать
-    запросы вида  WHERE col = 'что-то?'. Поддерживает экранированные
-    апострофы '' (SQL-стандарт).
+    PostgreSQL использует %s нативно — SQL возвращается как есть.
+    Замена безопасна: %s не появляется в SQL-строковых литералах,
+    в отличие от ? (который встречался в 'что-то?' и ломал регексп).
     """
-    if BACKEND != "pg":
+    if BACKEND == "pg":
         return sql
-    parts: list[str] = []
-    last = 0
-    for m in _SQL_STRING_RE.finditer(sql):
-        parts.append(sql[last:m.start()].replace("?", "%s"))
-        parts.append(m.group(0))
-        last = m.end()
-    parts.append(sql[last:].replace("?", "%s"))
-    return "".join(parts)
+    return sql.replace(_PLACEHOLDER_PG, _PLACEHOLDER_SQLITE)
 
 
 def upsert_sub() -> str:

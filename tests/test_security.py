@@ -77,14 +77,18 @@ class TestTimingMitigation:
 
     def test_unknown_user_still_hashes(self, client_no_csrf, monkeypatch):
         calls = []
+        import radar.routes_auth as ra
         import web_dashboard as wd
-        real_verify = wd.verify_password
+        real_verify = ra.verify_password
 
         def counting_verify(pw, hsh):
             calls.append(hsh)
             return real_verify(pw, hsh)
 
-        monkeypatch.setattr(wd, "verify_password", counting_verify)
+        # monkeypatch патчит verify_password в модуле, где он используется
+        # _verify_user (radar.routes_auth) — раньше патчили web_dashboard,
+        # но _verify_user мигрировал в radar/routes_auth.py.
+        monkeypatch.setattr(ra, "verify_password", counting_verify)
         r = login(client_no_csrf, username="ghost-user", password="whatever1")
         assert r.status_code == 200
         # bcrypt должен быть вызван хотя бы один раз — с dummy-хэшем

@@ -9,17 +9,13 @@ radar/dashboard.py — UI- и JSON-роуты основного дашборд�
   * GET  /api/audit    — последние 100 строк audit_log (только audit_log).
   * POST /test_alert   — искусственное событие FAILURE (только test_alert).
 
-register(app, limiter, log_event) — limiter/log_event передаются параметром,
-чтобы модуль не импортировал web_dashboard (циклическая зависимость):
-log_event живёт в web_dashboard, потому что кладёт запись в _db_write_queue
-через локальный _enqueue_db_write. Перенос writer'а в radar.state отложен
-до PR9.
+register(app, limiter) — log_event импортируется напрямую из radar.workers;
+циклической зависимости нет: workers → state/auth/sse, dashboard → state/auth/report/workers.
 """
 
 import logging
 import os
 import time
-from typing import Callable
 
 from flask import Flask, jsonify, render_template, session
 
@@ -36,16 +32,14 @@ from radar.state import (
     _lock,
     _session_start,
 )
+from radar.workers import log_event
 
 logger = logging.getLogger(__name__)
 
 
-def register(app: Flask, limiter, log_event: Callable[[str, str], None]) -> None:
-    """Регистрирует роуты дашборда.
-
-    log_event принимаем параметром, т.к. его реализация в web_dashboard
-    завязана на приватный _enqueue_db_write/_db_write_queue (перенос в
-    radar.state — отдельный PR)."""
+def register(app: Flask, limiter) -> None:
+    """Регистрирует роуты дашборда. log_event импортируется на уровне модуля
+    из radar.workers — отдельный parameter passing больше не нужен."""
 
     # Клиентский debug-флаг: включает console.warn/error в app.js. В prod
     # выключен, чтобы не утекали детали ошибок (стек, тело ответа) в

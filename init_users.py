@@ -37,12 +37,19 @@ def load_users() -> dict:
 
 
 def save_users(users: dict) -> None:
-    with open(USERS_FILE, "w", encoding="utf-8") as f:
+    # Атомарная запись: tmp + fsync + replace. При сбое питона в середине
+    # записи users.json не повредится — os.replace атомарен на POSIX.
+    # Паттерн идентичен radar/auth.py::_save_users().
+    tmp_path = USERS_FILE + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
         json.dump(users, f, ensure_ascii=False, indent=2)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp_path, USERS_FILE)
     try:
         os.chmod(USERS_FILE, 0o600)
     except OSError:
-        pass  # Windows не поддерживает chmod
+        pass
     print(f"[users] Сохранено в {USERS_FILE}")
 
 

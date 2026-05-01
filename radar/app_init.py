@@ -32,6 +32,7 @@ from radar import state
 from radar.auth import _restore_login_attempts
 from radar.state import (
     _init_lock,
+    _session_start,
     _sse_ip_map,
     _sse_lock,
     _sse_queues,
@@ -86,6 +87,8 @@ def init_app(app: Flask, failure_mode: str = "bearing",
         init_schema()
         _restore_login_attempts()
         _init_simulator(failure_mode, degradation_rate)
+        # uptime в /api/stats считается от момента init_app(), не от import.
+        state._session_start = __import__("time").time()
         t1 = threading.Thread(target=_data_loop, daemon=True, name="DataLoop")
         t2 = threading.Thread(target=_cleanup_db, daemon=True, name="DBCleanup")
         t3 = threading.Thread(target=_db_writer, daemon=True, name="DBWriter")

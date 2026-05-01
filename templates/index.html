@@ -317,6 +317,15 @@
   {% endfor %}
 </nav>
 
-<script src="/static/app.js" integrity="{{ sri('app.js') }}"></script>
+<script src="/static/utils.js" integrity="{{ sri('utils.js') }}" defer></script>
+<script src="/static/toast.js" integrity="{{ sri('toast.js') }}" defer></script>
+<script src="/static/theme.js" integrity="{{ sri('theme.js') }}" defer></script>
+<script src="/static/skeleton.js" integrity="{{ sri('skeleton.js') }}" defer></script>
+<script src="/static/charts.js" integrity="{{ sri('charts.js') }}" defer></script>
+<script src="/static/sse.js" integrity="{{ sri('sse.js') }}" defer></script>
+<script src="/static/events.js" integrity="{{ sri('events.js') }}" defer></script>
+<script src="/static/push.js" integrity="{{ sri('push.js') }}" defer></script>
+<script src="/static/nav.js" integrity="{{ sri('nav.js') }}" defer></script>
+<script src="/static/app.js" integrity="{{ sri('app.js') }}" defer></script>
 </body>
 </html>

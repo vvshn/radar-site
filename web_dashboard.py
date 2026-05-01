@@ -1,14 +1,9 @@
 """
 web_dashboard.py — Flask-приложение РАДАР. Точка сборки.
 
-После серии рефакторинг-PR (radar.*) здесь остались только:
+Содержит только:
   * Создание app/csrf/limiter/proxy.
-  * Регистрация роутных модулей (radar.security/csp/pwa/report/sse/dashboard).
-  * Auth-роуты /login /logout /change_password и _verify_user — их нельзя
-    вынести в пакет, пока не переработан tests/test_security.py::
-    TestTimingMitigation, который делает monkeypatch.setattr(web_dashboard,
-    "verify_password", …). Перенос _verify_user в отдельный модуль сломал
-    бы monkeypatch (name resolved в исходном модуле).
+  * Регистрация роутных модулей (radar.security/csp/pwa/report/sse/dashboard/routes_auth).
   * init_app/shutdown — тонкие делегаты в radar.app_init.
 
 Реэкспорт ряда имён из radar.state / radar.auth / radar.sse оставлен для
@@ -32,6 +27,7 @@ from radar import csp as _csp
 from radar import dashboard as _dashboard
 from radar import pwa as _pwa
 from radar import report as _report
+from radar import routes_auth as _routes_auth
 from radar import security as _security
 from radar import sri as _sri
 from radar import sse as _sse
@@ -83,10 +79,11 @@ from flask_limiter.util import get_remote_address
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-# verify_password остаётся именем этого модуля — tests/test_security.py
-# monkeypatch'ит web_dashboard.verify_password, и _verify_user ниже
-# обязан разрешать его через глобалы этого модуля.
-from auth import hash_password, verify_password
+# verify_password реэкспортируется для тестов (test_security.py monkeypatch'ит
+# web_dashboard.verify_password, но сам патчит radar.routes_auth — см. ниже).
+# После миграции в routes_auth.py тесты патчат по новому пути; реэкспорт
+# оставлен на случай, если сторонний код импортирует через web_dashboard.
+from radar.routes_auth import verify_password  # noqa: F401
 
 import config as cfg
 
@@ -150,134 +147,9 @@ _csp.register(app, csrf, limiter)               # /api/csp-report
 _pwa.register(app, limiter)                     # /sw.js, /pwa/icon, /api/push/*
 _report.register(app, limiter)                  # /report
 _sse.register(app)                              # /stream
-_dashboard.register(app, limiter, log_event)    # /, /api/*, /test_alert
+_dashboard.register(app, limiter)                    # /, /api/*, /test_alert
+_routes_auth.register(app, limiter)             # /login, /logout, /change_password
 _app_init.register_error_handlers(app)          # 403/404/429
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Auth — _verify_user остаётся здесь: tests/test_security.py::
-# TestTimingMitigation monkeypatch'ит `web_dashboard.verify_password` и
-# ожидает, что _verify_user разрешит имя через глобалы этого модуля.
-# ─────────────────────────────────────────────────────────────────────────────
-def _verify_user(username: str, password: str) -> Optional[dict]:
-    # Весь код обёрнут в try/except, чтобы любая внутренняя ошибка
-    # (users.json повреждён, отсутствует ключ "password" в записи, сбой ФС)
-    # не давала аномально быстрого ответа: атакующий по timing'у иначе
-    # отличает «сервис деградировал» от обычного 401 и enumerate'ит логины
-    # в окне инцидента. В fallback-ветке выполняем верификацию против
-    # _DUMMY_HASH, чтобы время ответа совпадало с обычным /login.
-    try:
-        users = _load_users()
-        user = users.get(username)
-        if user:
-            ok = verify_password(password, user["password"])
-        else:
-            verify_password(password, _DUMMY_HASH)
-            return None
-        if not ok:
-            return None
-        return {
-            "role": user["role"],
-            "name": user.get("name", username),
-            "must_change_password": user.get("must_change_password", False),
-        }
-    except Exception:
-        logger.exception("[_verify_user] внутренняя ошибка, timing-parity fallback")
-        try:
-            verify_password(password, _DUMMY_HASH)
-        except Exception:
-            logger.exception("[_verify_user] bcrypt fallback провалился")
-        return None
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Routes — Auth
-# ─────────────────────────────────────────────────────────────────────────────
-@app.route("/login", methods=["GET", "POST"])
-@limiter.limit("10 per minute")
-def login():
-    reason = request.args.get("reason", "")
-    error  = ("Сессия истекла — войдите снова"
-              if reason in ("timeout", "expired")
-              else None)
-
-    if request.method == "POST":
-        username = request.form.get("username", "").strip()
-        password = request.form.get("password", "")
-        ip       = _get_client_ip()
-
-        if len(username) > cfg.MAX_USERNAME_LEN or len(password) > cfg.MAX_PASSWORD_LEN:
-            return render_template("login.html", error="Слишком длинный логин или пароль"), 400
-
-        locked, remaining = _is_locked_out(ip)
-        if locked:
-            log_audit(username, ip, False, "IP заблокирован")
-            return render_template("login.html",
-                                   error=f"Подождите {remaining} сек."), 429
-
-        user = _verify_user(username, password)
-        if user:
-            _clear_attempts(ip)
-            session.clear()
-            session.update(logged_in=True, username=username, role=user["role"],
-                           name=user["name"],
-                           must_change_password=user.get("must_change_password", False),
-                           last_active=time.time())
-            session.permanent = True
-            log_audit(username, ip, True, f"роль: {user['role']}")
-            if user.get("must_change_password"):
-                return redirect(url_for("change_password"))
-            return redirect(_safe_next_url(request.args.get("next", "/")))
-        else:
-            _record_failed_attempt(ip)
-            log_audit(username, ip, False, "неверный пароль")
-            locked_now, _ = _is_locked_out(ip)
-            error = (f"IP заблокирован на {cfg.LOCKOUT_SECONDS // 60} мин."
-                     if locked_now else "Неверный логин или пароль")
-
-    return render_template("login.html", error=error)
-
-
-@app.route("/change_password", methods=["GET", "POST"])
-@limiter.limit("5 per minute")
-@login_required
-def change_password():
-    error = success = None
-    if request.method == "POST":
-        old_pass = request.form.get("old_password", "")
-        new_pass = request.form.get("new_password", "")
-        confirm  = request.form.get("confirm_password", "")
-        username = session.get("username", "")
-        user = _verify_user(username, old_pass)
-        if not user:
-            error = "Неверный текущий пароль"
-            log_audit(username, _get_client_ip(), False, "неверный текущий пароль")
-        elif len(new_pass) < cfg.MIN_PASSWORD_LEN:
-            error = f"Минимум {cfg.MIN_PASSWORD_LEN} символов"
-        elif new_pass != confirm:
-            error = "Пароли не совпадают"
-        elif new_pass == old_pass:
-            error = "Новый пароль должен отличаться"
-        else:
-            users = _load_users()
-            if username in users:
-                users[username]["password"] = hash_password(new_pass)
-                users[username]["must_change_password"] = False
-                _save_users(users)
-                session["must_change_password"] = False
-                log_audit(username, _get_client_ip(), True, "смена пароля")
-                return redirect("/")
-            error = "Пользователь не найден"
-    return render_template("login.html", error=error, success=success,
-                           change_password=True,
-                           must_change=session.get("must_change_password", False))
-
-
-@app.route("/logout", methods=["POST"])
-def logout():
-    log_audit(session.get("username", "—"), _get_client_ip(), True, "выход")
-    session.clear()
-    return redirect(url_for("login"))
 
 
 # ─────────────────────────────────────────────────────────────────────────────

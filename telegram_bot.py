@@ -75,7 +75,7 @@ class TelegramBot:
         return f"{token[:4]}...{token[-4:]}"
 
     def __repr__(self) -> str:
-        return f"TelegramBot(token='{self._mask_token(self._token)}', chat_id={self.allowed_chat_id})"
+        return f"TelegramBot(token=<redacted>, chat_id={self.allowed_chat_id})"
 
     def __str__(self) -> str:
         return self.__repr__()

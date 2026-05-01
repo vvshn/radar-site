@@ -84,6 +84,9 @@ _bot = None           # TelegramBot    | None
 # Сигнал фоновым потокам завершиться. shutdown() ставит, потоки проверяют
 # на каждой итерации и в конце wait().
 _stop_event = threading.Event()
+# Устанавливается при первом import и сбрасывается в reset_for_tests().
+# init_app() также обновляет его, чтобы uptime считался от момента старта
+# приложения, а не от первого import модуля.
 _session_start = time.time()
 
 # Счётчики алертов по уровням — /api/stats отдаёт снапшот этого словаря.
@@ -104,13 +107,13 @@ _db_write_dropped = 0
 
 _HISTORY_INSERT_SQL = (
     "INSERT INTO history(ts,time,vibration,temperature,pressure,"
-    "suction_pressure,current,health,status) VALUES (?,?,?,?,?,?,?,?,?)"
+    "suction_pressure,current,health,status) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)"
 )
 _EVENT_INSERT_SQL = (
-    "INSERT INTO events(time, type, message, ts) VALUES (?,?,?,?)"
+    "INSERT INTO events(time, type, message, ts) VALUES (%s,%s,%s,%s)"
 )
 _AUDIT_INSERT_SQL = (
-    "INSERT INTO audit_log(ts, username, ip, success, reason) VALUES (?,?,?,?,?)"
+    "INSERT INTO audit_log(ts, username, ip, success, reason) VALUES (%s,%s,%s,%s,%s)"
 )
 
 # ── PDF fonts ────────────────────────────────────────────────────────────────
@@ -137,7 +140,7 @@ def reset_for_tests() -> None:
     поэтому _system/_simulator/_bot/_initialized/_worker_threads остаются
     в исходном состоянии и не трогаются.
     """
-    global _db_write_dropped
+    global _db_write_dropped, _session_start
 
     with _lock:
         _history.clear()
@@ -159,6 +162,8 @@ def reset_for_tests() -> None:
         except queue.Empty:
             break
     _db_write_dropped = 0
+    # Сброс uptime — иначе /api/stats показывает время от первого import.
+    _session_start = time.time()
 
     # test_web.py::TestSSE ставит _stop_event.set() — без clear()
     # следующий тест увидит уже взведённый флаг.

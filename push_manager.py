@@ -174,7 +174,7 @@ def save_subscription(subscription: dict, username: str = "") -> bool:
 def remove_subscription(endpoint: str) -> None:
     try:
         with get_db() as cur:
-            cur.execute(q("DELETE FROM push_subscriptions WHERE endpoint=?"), (endpoint,))
+            cur.execute(q("DELETE FROM push_subscriptions WHERE endpoint=%s"), (endpoint,))
     except Exception:
         logger.exception("[push] Ошибка удаления подписки")
 

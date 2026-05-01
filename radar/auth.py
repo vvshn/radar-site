@@ -50,8 +50,20 @@ def _is_locked_out(ip: str) -> Tuple[bool, int]:
         return False, 0
 
 
+# MAX_TRACKED_IPS — верхний предел уникальных IP в _login_attempts.
+# При массированной brute-force атаке (>10k уникальных IP за час) словарь
+# растёт неограниченно до следующего вызова _purge_login_attempts()
+# (каждые DB_CLEANUP_INTERVAL сек). Порог 10 000 ≈ 80 КБ — пренебрежимо
+# по памяти, но предотвращает рост до сотен МБ при DDoS.
+MAX_TRACKED_IPS = 10_000
+
+
 def _record_failed_attempt(ip: str) -> None:
     with _login_lock:
+        # Досрочная очистка при превышении порога — чтобы не ждать
+        # плановый purge из workers.py.
+        if len(_login_attempts) > MAX_TRACKED_IPS:
+            _purge_login_attempts()
         _login_attempts[ip].append(time.time())
 
 

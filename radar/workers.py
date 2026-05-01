@@ -123,9 +123,9 @@ def _cleanup_db() -> None:
         try:
             cutoff = time.time() - cfg.DB_RETENTION_HOURS * 3600
             with get_db() as cur:
-                cur.execute(q("DELETE FROM history WHERE ts < ?"), (cutoff,))
+                cur.execute(q("DELETE FROM history WHERE ts < %s"), (cutoff,))
                 d1 = cur.rowcount
-                cur.execute(q("DELETE FROM events WHERE ts < ?"), (cutoff,))
+                cur.execute(q("DELETE FROM events WHERE ts < %s"), (cutoff,))
                 d2 = cur.rowcount
                 deleted = d1 + d2
                 if deleted > 0:
