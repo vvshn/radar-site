@@ -86,6 +86,13 @@ DB_CLEANUP_INTERVAL = 3600
 MAX_SSE_PER_IP    = _env_int("MAX_SSE_PER_IP", 3)
 MAX_SSE_TOTAL     = _env_int("MAX_SSE_TOTAL", 100)
 
+# ── Идентификация насоса ──────────────────────────────────────────────────────
+# Уникальный идентификатор насосного агрегата. В K8s каждый pod (Deployment)
+# мониторит один насос со своим PUMP_ID. Если не задан — используется
+# дефолт «cn1000-180-3» для обратной совместимости с single-pump режимом.
+PUMP_ID = os.getenv("PUMP_ID", "cn1000-180-3")
+PUMP_NAME = os.getenv("PUMP_NAME", "ЦН-1000-180-3")
+
 # ── Redis ────────────────────────────────────────────────────────────────────
 # redis://host:6379/0 → внешнее хранилище state (history, alert counts, SSE Pub/Sub).
 # Пусто → in-memory (текущее поведение, без Redis).

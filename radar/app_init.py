@@ -87,6 +87,9 @@ def init_app(app: Flask, failure_mode: str = "bearing",
         redis_client.init_redis()
         app.config["SESSION_COOKIE_SECURE"] = not http_mode
         init_schema()
+        # Регистрируем насос в таблице pumps (INSERT ON CONFLICT DO NOTHING).
+        from radar.database import register_pump
+        register_pump(cfg.PUMP_ID, cfg.PUMP_NAME)
         _restore_login_attempts()
         _init_simulator(failure_mode, degradation_rate)
         # uptime в /api/stats считается от момента init_app(), не от import.
@@ -100,7 +103,7 @@ def init_app(app: Flask, failure_mode: str = "bearing",
         # и рассылает сообщения от других pod'ов в локальные SSE-очереди.
         from radar.sse import _distribute_data
         redis_client.set_sse_message_callback(_distribute_data)
-        redis_client.start_sse_subscriber()
+        redis_client.start_sse_subscriber(cfg.PUMP_ID)
         state._initialized = True
         logger.info("Приложение инициализировано (http_mode=%s)", http_mode)
 

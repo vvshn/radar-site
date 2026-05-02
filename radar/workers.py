@@ -64,7 +64,7 @@ def log_event(event_type: str, message: str) -> None:
     now = _utcnow().strftime("%H:%M:%S")
     _enqueue_db_write(
         _EVENT_INSERT_SQL,
-        (now, event_type, message, time.time()),
+        (now, event_type, message, time.time(), cfg.PUMP_ID),
         kind="log_event",
     )
 
@@ -145,7 +145,7 @@ def _init_simulator(failure_mode: str = "bearing", degradation_rate: float = 0.0
     def db_cb(record: MonitoringRecord) -> None:
         r, d = record.report, record.data
         # Dual-write: in-memory + Redis (если доступен)
-        store.alert_count_increment(r.alert_level.value)
+        store.alert_count_increment(cfg.PUMP_ID, r.alert_level.value)
         msg = (f"Health={r.health:.1f}, V={d.get('vibration', 0):.3f}, "
                f"T={d.get('temperature', 0):.1f}, P={d.get('pressure', 0):.3f}, "
                f"Ps={d.get('suction_pressure', 0):.2f}, I={d.get('current', 0):.2f}")
@@ -186,7 +186,7 @@ def _register_bot_commands() -> None:
 
     def status_cb() -> str:
         from radar.integrations.telegram_bot import md2_escape
-        last = store.history_last()
+        last = store.history_last(cfg.PUMP_ID)
         if last is None:
             return md2_escape("\u26a0\ufe0f Данных пока нет")
         return (
@@ -203,7 +203,7 @@ def _register_bot_commands() -> None:
 
     def health_cb() -> str:
         from radar.integrations.telegram_bot import md2_escape
-        last = store.history_last()
+        last = store.history_last(cfg.PUMP_ID)
         if last is None:
             return md2_escape("\u26a0\ufe0f Данных пока нет")
         pred = last[9]   # prediction_hours
@@ -263,8 +263,9 @@ def _data_loop() -> None:
                 r.health, r.alert_level.value, r.if_score, r.prediction_hours,
             )
             # Dual-write: in-memory + Redis (через store.history_append)
-            store.history_append(row)
+            store.history_append(cfg.PUMP_ID, row)
             _broadcast({
+                "pump_id": cfg.PUMP_ID,
                 "time": now, "vibration": data["vibration"],
                 "temperature": data["temperature"], "pressure": data["pressure"],
                 "suction_pressure": data["suction_pressure"], "current": data["current"],
@@ -277,7 +278,8 @@ def _data_loop() -> None:
                 _enqueue_db_write(
                     _HISTORY_INSERT_SQL,
                     (
-                        time.time(), now, data["vibration"], data["temperature"],
+                        time.time(), now, cfg.PUMP_ID,
+                        data["vibration"], data["temperature"],
                         data["pressure"], data["suction_pressure"],
                         data["current"], r.health, r.alert_level.value,
                     ),

@@ -24,6 +24,7 @@ from radar.database import get_db, q
 
 from radar import state
 from radar import store
+from radar import config as cfg
 from radar.auth import _has_permission, login_required, requires_permission
 from radar.report import _predict_rul
 from radar.state import _session_start
@@ -59,13 +60,14 @@ def register(app: Flask, limiter) -> None:
     @app.route("/api/data")
     @login_required
     def api_data():
-        snapshot = store.history_snapshot()
+        snapshot = store.history_snapshot(cfg.PUMP_ID)
         if not snapshot:
-            return jsonify({"status": "no_data"})
+            return jsonify({"status": "no_data", "pump_id": cfg.PUMP_ID})
         last = snapshot[-1]
         hl   = [r[6] for r in snapshot]
         rul  = _predict_rul(hl)
         return jsonify({
+            "pump_id": cfg.PUMP_ID,
             "time": [r[0] for r in snapshot],
             "vibration": [r[1] for r in snapshot],
             "temperature": [r[2] for r in snapshot],
@@ -94,9 +96,10 @@ def register(app: Flask, limiter) -> None:
     @app.route("/api/stats")
     @login_required
     def api_stats():
-        total_records = store.history_count()
-        counts_snapshot = store.alert_counts_snapshot()
+        total_records = store.history_count(cfg.PUMP_ID)
+        counts_snapshot = store.alert_counts_snapshot(cfg.PUMP_ID)
         return jsonify({
+            "pump_id": cfg.PUMP_ID,
             "uptime_seconds": int(time.time() - _session_start),
             "total_records": total_records, "alert_counts": counts_snapshot,
             "bot_active": state._bot is not None,
@@ -122,3 +125,17 @@ def register(app: Flask, limiter) -> None:
         msg = "\u26a0\ufe0f Тестовое оповещение: Health=28, V=6.1, T=95"
         log_event(AlertLevel.FAILURE.value, msg)
         return jsonify({"message": msg, "status": "ok"})
+
+    @app.route("/api/pumps")
+    @login_required
+    def api_pumps():
+        """Список всех зарегистрированных насосов (из таблицы pumps)."""
+        try:
+            with get_db() as cur:
+                cur.execute(q("SELECT id, name, description, created_at "
+                              "FROM pumps ORDER BY id"))
+                rows = cur.fetchall()
+            return jsonify([dict(r) for r in rows])
+        except Exception:
+            logger.exception("[api_pumps]")
+            return jsonify({"error": "Ошибка"}), 500

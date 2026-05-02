@@ -117,16 +117,16 @@ def _safe_json_value(v):
 
 # ── History (Redis List — ring buffer) ──────────────────────────────────────
 #
-# Ключ radar:history хранит до HISTORY_MAXLEN JSON-записей.
+# Ключ radar:history:{pump_id} хранит до HISTORY_MAXLEN JSON-записей.
 # RPUSH + LTRIM в pipeline — атомарная операция добавления с обрезкой.
 # Каждая запись — JSON-массив (tuple при десериализации):
 #   (time, vibration, temperature, pressure, suction_pressure,
 #    current, health, status, if_score, prediction_hours)
 
-_HISTORY_KEY = "radar:history"
+_HISTORY_KEY_PREFIX = "radar:history:"
 
 
-def history_append(row: tuple, maxlen: int = 200) -> None:
+def history_append(pump_id: str, row: tuple, maxlen: int = 200) -> None:
     """Добавляет запись в Redis ring buffer.
 
     Использует RPUSH + LTRIM в pipeline для атомарности:
@@ -137,35 +137,36 @@ def history_append(row: tuple, maxlen: int = 200) -> None:
     if r is None:
         return
     try:
+        key = f"{_HISTORY_KEY_PREFIX}{pump_id}"
         safe = [_safe_json_value(v) for v in row]
         pipe = r.pipeline()
-        pipe.rpush(_HISTORY_KEY, json.dumps(safe))
-        pipe.ltrim(_HISTORY_KEY, -maxlen, -1)
+        pipe.rpush(key, json.dumps(safe))
+        pipe.ltrim(key, -maxlen, -1)
         pipe.execute()
     except Exception:
         logger.debug("[redis] history_append error", exc_info=True)
 
 
-def history_get_all() -> List[tuple]:
+def history_get_all(pump_id: str) -> List[tuple]:
     """Возвращает все записи из Redis в хронологическом порядке."""
     r = get_redis()
     if r is None:
         return []
     try:
-        raw = r.lrange(_HISTORY_KEY, 0, -1)
+        raw = r.lrange(f"{_HISTORY_KEY_PREFIX}{pump_id}", 0, -1)
         return [tuple(json.loads(item)) for item in raw]
     except Exception:
         logger.debug("[redis] history_get_all error", exc_info=True)
         return []
 
 
-def history_get_last() -> Optional[tuple]:
+def history_get_last(pump_id: str) -> Optional[tuple]:
     """Возвращает последнюю запись или None."""
     r = get_redis()
     if r is None:
         return None
     try:
-        raw = r.lindex(_HISTORY_KEY, -1)
+        raw = r.lindex(f"{_HISTORY_KEY_PREFIX}{pump_id}", -1)
         if raw is None:
             return None
         return tuple(json.loads(raw))
@@ -173,49 +174,49 @@ def history_get_last() -> Optional[tuple]:
         return None
 
 
-def history_count() -> int:
+def history_count(pump_id: str) -> int:
     """Количество записей в Redis history."""
     r = get_redis()
     if r is None:
         return 0
     try:
-        return r.llen(_HISTORY_KEY)
+        return r.llen(f"{_HISTORY_KEY_PREFIX}{pump_id}")
     except Exception:
         return 0
 
 
-def history_clear() -> None:
+def history_clear(pump_id: str) -> None:
     """Очищает Redis history (для тестов)."""
     r = get_redis()
     if r is None:
         return
     try:
-        r.delete(_HISTORY_KEY)
+        r.delete(f"{_HISTORY_KEY_PREFIX}{pump_id}")
     except Exception:
         pass
 
 
 # ── Alert counts (Redis Hash) ───────────────────────────────────────────────
 #
-# Ключ radar:alert_counts — hash {level_name: count}.
+# Ключ radar:alert_counts:{pump_id} — hash {level_name: count}.
 # HINCRBY — атомарный инкремент, безопасен при concurrent-доступе
 # из нескольких pod'ов.
 
-_ALERT_COUNTS_KEY = "radar:alert_counts"
+_ALERT_COUNTS_KEY_PREFIX = "radar:alert_counts:"
 
 
-def alert_count_increment(level: str) -> None:
+def alert_count_increment(pump_id: str, level: str) -> None:
     """Увеличивает счётчик алертов для указанного уровня."""
     r = get_redis()
     if r is None:
         return
     try:
-        r.hincrby(_ALERT_COUNTS_KEY, level, 1)
+        r.hincrby(f"{_ALERT_COUNTS_KEY_PREFIX}{pump_id}", level, 1)
     except Exception:
         logger.debug("[redis] alert_count_increment error", exc_info=True)
 
 
-def alert_counts_get_all(default_levels: list = None) -> Dict[str, int]:
+def alert_counts_get_all(pump_id: str, default_levels: list = None) -> Dict[str, int]:
     """Возвращает словарь {level: count}.
 
     default_levels заполняет отсутствующие ключи нулями,
@@ -225,7 +226,7 @@ def alert_counts_get_all(default_levels: list = None) -> Dict[str, int]:
     if r is None:
         return {}
     try:
-        raw = r.hgetall(_ALERT_COUNTS_KEY)
+        raw = r.hgetall(f"{_ALERT_COUNTS_KEY_PREFIX}{pump_id}")
         result = {k: int(v) for k, v in raw.items()}
         if default_levels:
             for lvl in default_levels:
@@ -235,13 +236,13 @@ def alert_counts_get_all(default_levels: list = None) -> Dict[str, int]:
         return {}
 
 
-def alert_counts_clear() -> None:
+def alert_counts_clear(pump_id: str) -> None:
     """Очищает Redis alert counts."""
     r = get_redis()
     if r is None:
         return
     try:
-        r.delete(_ALERT_COUNTS_KEY)
+        r.delete(f"{_ALERT_COUNTS_KEY_PREFIX}{pump_id}")
     except Exception:
         pass
 
@@ -263,7 +264,7 @@ def alert_counts_clear() -> None:
 # Subscriber пропускает сообщения от собственного процесса,
 # чтобы не было двойной доставки (прямая + через Redis).
 
-_SSE_CHANNEL = "radar:sse"
+_SSE_CHANNEL_PREFIX = "radar:sse:"
 _subscriber_thread: Optional[threading.Thread] = None
 _subscriber_stop = threading.Event()
 _on_sse_message: Optional[Callable] = None
@@ -280,28 +281,31 @@ def set_sse_message_callback(cb: Callable) -> None:
     _on_sse_message = cb
 
 
-def sse_publish(data: dict) -> None:
+def sse_publish(pump_id: str, data: dict) -> None:
     """Публикует SSE-данные в Redis-канал для межпроцессной доставки.
 
-    Добавляет _source=PROCESS_ID, чтобы subscriber в этом же процессе
-    пропустил сообщение и не продублировал его клиентам.
+    Канал: radar:sse:{pump_id}. Добавляет _source=PROCESS_ID,
+    чтобы subscriber в этом же процессе пропустил сообщение
+    и не продублировал его клиентам.
     """
     r = get_redis()
     if r is None:
         return
     try:
         payload = {**data, "_source": _PROCESS_ID}
-        r.publish(_SSE_CHANNEL, json.dumps(payload, default=_safe_json_value))
+        channel = f"{_SSE_CHANNEL_PREFIX}{pump_id}"
+        r.publish(channel, json.dumps(payload, default=_safe_json_value))
     except Exception:
         logger.debug("[redis] sse_publish error", exc_info=True)
 
 
-def start_sse_subscriber() -> None:
+def start_sse_subscriber(pump_id: str) -> None:
     """Запускает фоновый поток для приёма SSE-сообщений из Redis.
 
-    Поток подписывается на канал radar:sse и вызывает _on_sse_message
-    для каждого сообщения от другого процесса. Множественные вызовы
-    безопасны — если поток уже запущен, новый не создаётся.
+    Поток подписывается на канал radar:sse:{pump_id} и вызывает
+    _on_sse_message для каждого сообщения от другого процесса.
+    Множественные вызовы безопасны — если поток уже запущен,
+    новый не создаётся.
     """
     global _subscriber_thread
 
@@ -312,10 +316,10 @@ def start_sse_subscriber() -> None:
 
     _subscriber_stop.clear()
     _subscriber_thread = threading.Thread(
-        target=_subscriber_loop, daemon=True, name="RedisSSE"
+        target=_subscriber_loop, args=(pump_id,), daemon=True, name="RedisSSE"
     )
     _subscriber_thread.start()
-    logger.info("[redis] SSE subscriber запущен")
+    logger.info("[redis] SSE subscriber запущен для насоса %s", pump_id)
 
 
 def stop_sse_subscriber() -> None:
@@ -327,7 +331,7 @@ def stop_sse_subscriber() -> None:
     _subscriber_thread = None
 
 
-def _subscriber_loop() -> None:
+def _subscriber_loop(pump_id: str) -> None:
     """Фоновый цикл: подписка на Redis Pub/Sub, вызов callback'а.
 
     get_message(timeout=1.0) — неблокирующий опрос: позволяет
@@ -339,9 +343,10 @@ def _subscriber_loop() -> None:
     if r is None:
         return
 
+    channel = f"{_SSE_CHANNEL_PREFIX}{pump_id}"
     pubsub = r.pubsub()
     try:
-        pubsub.subscribe(_SSE_CHANNEL)
+        pubsub.subscribe(channel)
         while not _subscriber_stop.is_set():
             try:
                 msg = pubsub.get_message(timeout=1.0)
@@ -359,7 +364,7 @@ def _subscriber_loop() -> None:
                 _subscriber_stop.wait(1.0)
     finally:
         try:
-            pubsub.unsubscribe(_SSE_CHANNEL)
+            pubsub.unsubscribe(channel)
             pubsub.close()
         except Exception:
             pass

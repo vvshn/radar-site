@@ -124,7 +124,7 @@ def register(app: Flask, limiter) -> None:
             return jsonify({"error": "reportlab не установлен"}), 500
         _ensure_font()
         font_name = "DejaVu" if state._FONT_AVAILABLE else "Helvetica"
-        snapshot = store.history_snapshot()
+        snapshot = store.history_snapshot(cfg.PUMP_ID)
         # Таймер для наблюдения за деградацией рендера под нагрузкой.
         # matplotlib+reportlab CPU-bound, несколько параллельных запросов
         # от engineer'ов могут заметно замедлять процесс — алертим в лог.
@@ -137,6 +137,7 @@ def register(app: Flask, limiter) -> None:
             return Paragraph(str(text), style)
         elements = [
             p("Отчёт системы мониторинга РАДАР", sh),
+            p(f"Насос: {cfg.PUMP_NAME} ({cfg.PUMP_ID})"),
             p(f"Сформирован: {_utcnow().strftime('%d.%m.%Y %H:%M:%S')} "
               f"| {session.get('name', '—')} ({session.get('role', '—')})"),
             Spacer(1, 12),

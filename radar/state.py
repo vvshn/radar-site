@@ -106,11 +106,11 @@ _db_write_queue: "queue.Queue[tuple]" = queue.Queue(maxsize=1000)
 _db_write_dropped = 0
 
 _HISTORY_INSERT_SQL = (
-    "INSERT INTO history(ts,time,vibration,temperature,pressure,"
-    "suction_pressure,current,health,status) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)"
+    "INSERT INTO history(ts,time,pump_id,vibration,temperature,pressure,"
+    "suction_pressure,current,health,status) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)"
 )
 _EVENT_INSERT_SQL = (
-    "INSERT INTO events(time, type, message, ts) VALUES (%s,%s,%s,%s)"
+    "INSERT INTO events(time, type, message, ts, pump_id) VALUES (%s,%s,%s,%s,%s)"
 )
 _AUDIT_INSERT_SQL = (
     "INSERT INTO audit_log(ts, username, ip, success, reason) VALUES (%s,%s,%s,%s,%s)"
@@ -172,9 +172,9 @@ def reset_for_tests() -> None:
     # Очистка Redis state (late import — safe: redis_client не зависит от radar.*).
     # При отсутствии Redis (тесты, dev) — no-op.
     try:
-        from radar import redis_client
+        from radar import redis_client, config as _cfg
         if redis_client.is_available():
-            redis_client.history_clear()
-            redis_client.alert_counts_clear()
+            redis_client.history_clear(_cfg.PUMP_ID)
+            redis_client.alert_counts_clear(_cfg.PUMP_ID)
     except ImportError:
         pass

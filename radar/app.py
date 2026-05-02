@@ -13,9 +13,8 @@ tests/test_basic.py), которые импортируют эти имена ч
 
 import logging
 import os
-import time
+import time  # noqa: F401 — реэкспортируется для тестов (wd.time.time)
 from datetime import timedelta
-from typing import Optional
 
 # radar.state должен импортироваться ДО matplotlib.figure: внутри state
 # вызывается matplotlib.use("Agg"), который обязан отработать раньше, чем
@@ -69,10 +68,8 @@ from radar.auth import (  # noqa: F401  (реэкспорт для тестов/
     requires_permission,
 )
 
-from radar.workers import log_audit, log_event
 
-from flask import (Flask, redirect, render_template,
-                   request, session, url_for)
+from flask import (Flask)
 from flask_compress import Compress
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address

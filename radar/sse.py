@@ -108,7 +108,7 @@ def _broadcast(data: dict) -> None:
     _distribute_data(data)
     # Публикуем в Redis для межпроцессной доставки (fire-and-forget).
     # При недоступности Redis — локальная доставка уже выполнена.
-    redis_client.sse_publish(data)
+    redis_client.sse_publish(cfg.PUMP_ID, data)
 
 
 @login_required
