@@ -168,3 +168,13 @@ def reset_for_tests() -> None:
     # test_web.py::TestSSE ставит _stop_event.set() — без clear()
     # следующий тест увидит уже взведённый флаг.
     _stop_event.clear()
+
+    # Очистка Redis state (late import — safe: redis_client не зависит от radar.*).
+    # При отсутствии Redis (тесты, dev) — no-op.
+    try:
+        from radar import redis_client
+        if redis_client.is_available():
+            redis_client.history_clear()
+            redis_client.alert_counts_clear()
+    except ImportError:
+        pass

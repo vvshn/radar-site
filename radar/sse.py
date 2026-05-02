@@ -2,24 +2,24 @@
 radar/sse.py — Server-Sent Events: подписка клиентов и рассылка.
 
 Экспорт:
-  * stream()        — view-функция GET /stream. Определена на module-level
-                      (не closure внутри register): tests/test_web.py::
-                      TestSSE::test_stream_source_has_per_iteration_timeout_check
-                      делает inspect.getsource(stream) и проверяет текст.
-  * _broadcast(data) — вызывается из data-loop для рассылки событий всем
-                      подписчикам. Должен быть импортируем снаружи
-                      (web_dashboard._data_loop → здесь).
-  * register(app)   — регистрация роута через add_url_rule (обычный @app.route
-                      сработал бы только при импорте модуля app'ом, а нам
-                      важна поздняя привязка в init).
+  * stream()           — view-функция GET /stream. Определена на module-level
+                         (не closure внутри register): tests/test_web.py::
+                         TestSSE::test_stream_source_has_per_iteration_timeout_check
+                         делает inspect.getsource(stream) и проверяет текст.
+  * _broadcast(data)   — вызывается из data-loop для рассылки событий всем
+                         подписчикам. Должен быть импортируем снаружи
+                         (web_dashboard._data_loop → здесь).
+  * _distribute_data   — рассылка по локальным SSE-очередям. Используется
+                         как из _broadcast, так и из Redis SSE subscriber.
+  * register(app)      — регистрация роута через add_url_rule.
 
-Инварианты (ВАЖНО — см. docstring radar.state):
+Инварианты:
 
-  Single-process: очереди _sse_queues/_sse_ip_map живут в памяти процесса.
-  При gunicorn multi-worker рассылка из одного воркера НЕ достигнет клиентов,
-  подключённых к другому. Поэтому в gunicorn.conf.py жёстко задан workers=1
-  (или sync-модель c shared state через Redis/pub-sub — это вне текущей
-  архитектуры РАДАР).
+  SSE с Redis Pub/Sub:
+    _broadcast() рассылает данные по локальным очередям И публикует в Redis.
+    Фоновый subscriber-поток (radar.redis_client) получает сообщения от других
+    pod'ов и вызывает _distribute_data. Поле _source (PROCESS_ID) позволяет
+    подписчику пропустить собственные сообщения и избежать двойной доставки.
 
   Memory lifecycle: finally-блок в generate() ОБЯЗАН снять q_sse из
   _sse_queues и из _sse_ip_map[ip] — иначе при разрыве соединения мусорная
@@ -45,11 +45,24 @@ from radar.state import (
     _stop_event,
 )
 
+from radar import redis_client
+
 logger = logging.getLogger(__name__)
 
 
-def _broadcast(data: dict) -> None:
-    msg  = f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
+# ── Рассылка по локальным очередям ──────────────────────────────────────────
+# _distribute_data — вынесена из _broadcast для повторного использования:
+# вызывается как из _broadcast (источник — data_loop), так и из subscriber'а
+# Redis (источник — другой pod). В обоих случаях логика overflow одна и та же.
+
+def _distribute_data(data: dict) -> None:
+    """Рассылает data dict по локальным SSE-очередям как SSE-событие.
+
+    Обрабатывает переполнение клиентских очередей: drainит половину буфера
+    и отправляет событие overflow, чтобы фронтенд показал «перегрузка».
+    Мёртвые (заблокированные) очереди удаляются.
+    """
+    msg = f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
     overflow_event = (
         f"event: overflow\n"
         f"data: {json.dumps({'reason': 'slow_client'})}\n\n"
@@ -61,10 +74,6 @@ def _broadcast(data: dict) -> None:
         try:
             qq.put_nowait(msg)
         except queue.Full:
-            # Очередь клиента переполнена → клиент медленнее, чем поток данных.
-            # Drainаем половину буфера и помещаем явное событие overflow,
-            # чтобы фронтенд мог честно показать "соединение перегружено"
-            # вместо молчаливой потери данных.
             drained = 0
             try:
                 while drained < qq.maxsize // 2:
@@ -85,7 +94,21 @@ def _broadcast(data: dict) -> None:
                     _sse_queues.remove(qq)
                 except ValueError:
                     pass
-            logger.warning("[sse] удалено %d мёртвых очередей", len(dead))
+        logger.warning("[sse] удалено %d мёртвых очередей", len(dead))
+
+
+def _broadcast(data: dict) -> None:
+    """Рассылка данных SSE-клиентам: локально + через Redis для других подов.
+
+    1. _distribute_data — доставка в локальные queue.Queue (быстро, без сети).
+    2. redis_client.sse_publish — публикация в Redis Pub/Sub для cross-pod
+       доставки. Subscriber-поток в других процессах получит сообщение и
+       вызовет _distribute_data у себя.
+    """
+    _distribute_data(data)
+    # Публикуем в Redis для межпроцессной доставки (fire-and-forget).
+    # При недоступности Redis — локальная доставка уже выполнена.
+    redis_client.sse_publish(data)
 
 
 @login_required

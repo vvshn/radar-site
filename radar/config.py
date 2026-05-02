@@ -86,5 +86,10 @@ DB_CLEANUP_INTERVAL = 3600
 MAX_SSE_PER_IP    = _env_int("MAX_SSE_PER_IP", 3)
 MAX_SSE_TOTAL     = _env_int("MAX_SSE_TOTAL", 100)
 
+# ── Redis ────────────────────────────────────────────────────────────────────
+# redis://host:6379/0 → внешнее хранилище state (history, alert counts, SSE Pub/Sub).
+# Пусто → in-memory (текущее поведение, без Redis).
+REDIS_URL = os.getenv("REDIS_URL", "")
+
 # ── Сеть ────────────────────────────────────────────────────────────────────
 TRUST_PROXY = os.getenv("TRUST_PROXY", "").lower() in ("1", "true", "yes")

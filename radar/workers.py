@@ -40,17 +40,14 @@ from radar.integrations.push_manager import send_push_to_all
 from radar.integrations.telegram_bot import TelegramBot, make_alert_callback
 
 from radar import state
+from radar import store
 from radar.auth import _purge_login_attempts
 from radar.sse import _broadcast
 from radar.state import (
     _AUDIT_INSERT_SQL,
     _EVENT_INSERT_SQL,
     _HISTORY_INSERT_SQL,
-    _alert_counts,
-    _alert_counts_lock,
     _db_write_queue,
-    _history,
-    _lock,
     _stop_event,
 )
 
@@ -147,8 +144,8 @@ def _init_simulator(failure_mode: str = "bearing", degradation_rate: float = 0.0
 
     def db_cb(record: MonitoringRecord) -> None:
         r, d = record.report, record.data
-        with _alert_counts_lock:
-            _alert_counts[r.alert_level.value] = _alert_counts.get(r.alert_level.value, 0) + 1
+        # Dual-write: in-memory + Redis (если доступен)
+        store.alert_count_increment(r.alert_level.value)
         msg = (f"Health={r.health:.1f}, V={d.get('vibration', 0):.3f}, "
                f"T={d.get('temperature', 0):.1f}, P={d.get('pressure', 0):.3f}, "
                f"Ps={d.get('suction_pressure', 0):.2f}, I={d.get('current', 0):.2f}")
@@ -189,10 +186,9 @@ def _register_bot_commands() -> None:
 
     def status_cb() -> str:
         from radar.integrations.telegram_bot import md2_escape
-        with _lock:
-            if not _history:
-                return md2_escape("\u26a0\ufe0f Данных пока нет")
-            last = _history[-1]
+        last = store.history_last()
+        if last is None:
+            return md2_escape("\u26a0\ufe0f Данных пока нет")
         return (
             f"*Статус ЦН\\-1000*\n"
             f"\U0001f550 {md2_escape(last[0])}\n"
@@ -207,11 +203,10 @@ def _register_bot_commands() -> None:
 
     def health_cb() -> str:
         from radar.integrations.telegram_bot import md2_escape
-        with _lock:
-            if not _history:
-                return md2_escape("\u26a0\ufe0f Данных пока нет")
-            last = _history[-1]
-            pred = last[9]   # prediction_hours
+        last = store.history_last()
+        if last is None:
+            return md2_escape("\u26a0\ufe0f Данных пока нет")
+        pred = last[9]   # prediction_hours
         if pred is not None:
             pred_str = f"\u23f3 Прогноз: `{md2_escape(f'{pred:.2f}')}` ч"
         else:
@@ -267,8 +262,8 @@ def _data_loop() -> None:
                 data["pressure"], data["suction_pressure"], data["current"],
                 r.health, r.alert_level.value, r.if_score, r.prediction_hours,
             )
-            with _lock:
-                _history.append(row)
+            # Dual-write: in-memory + Redis (через store.history_append)
+            store.history_append(row)
             _broadcast({
                 "time": now, "vibration": data["vibration"],
                 "temperature": data["temperature"], "pressure": data["pressure"],

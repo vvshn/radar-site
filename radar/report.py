@@ -26,8 +26,9 @@ from flask import Flask, jsonify, send_file, session
 from radar import config as cfg
 
 from radar import state
+from radar import store
 from radar.auth import requires_permission
-from radar.state import _REPORTLAB, _history, _lock
+from radar.state import _REPORTLAB
 
 if _REPORTLAB:
     from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -123,8 +124,7 @@ def register(app: Flask, limiter) -> None:
             return jsonify({"error": "reportlab не установлен"}), 500
         _ensure_font()
         font_name = "DejaVu" if state._FONT_AVAILABLE else "Helvetica"
-        with _lock:
-            snapshot = list(_history)
+        snapshot = store.history_snapshot()
         # Таймер для наблюдения за деградацией рендера под нагрузкой.
         # matplotlib+reportlab CPU-bound, несколько параллельных запросов
         # от engineer'ов могут заметно замедлять процесс — алертим в лог.

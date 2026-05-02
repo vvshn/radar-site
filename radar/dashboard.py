@@ -23,15 +23,10 @@ from radar.core.anomaly_detector import AlertLevel
 from radar.database import get_db, q
 
 from radar import state
+from radar import store
 from radar.auth import _has_permission, login_required, requires_permission
 from radar.report import _predict_rul
-from radar.state import (
-    _alert_counts,
-    _alert_counts_lock,
-    _history,
-    _lock,
-    _session_start,
-)
+from radar.state import _session_start
 from radar.workers import log_event
 
 logger = logging.getLogger(__name__)
@@ -64,8 +59,7 @@ def register(app: Flask, limiter) -> None:
     @app.route("/api/data")
     @login_required
     def api_data():
-        with _lock:
-            snapshot = list(_history)
+        snapshot = store.history_snapshot()
         if not snapshot:
             return jsonify({"status": "no_data"})
         last = snapshot[-1]
@@ -100,10 +94,8 @@ def register(app: Flask, limiter) -> None:
     @app.route("/api/stats")
     @login_required
     def api_stats():
-        with _lock:
-            total_records = len(_history)
-        with _alert_counts_lock:
-            counts_snapshot = dict(_alert_counts)
+        total_records = store.history_count()
+        counts_snapshot = store.alert_counts_snapshot()
         return jsonify({
             "uptime_seconds": int(time.time() - _session_start),
             "total_records": total_records, "alert_counts": counts_snapshot,

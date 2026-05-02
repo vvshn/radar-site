@@ -28,10 +28,10 @@ from radar import config as cfg
 from radar.database import close_pool, init_schema
 
 from radar import state
+from radar import redis_client
 from radar.auth import _restore_login_attempts
 from radar.state import (
     _init_lock,
-    _session_start,
     _sse_ip_map,
     _sse_lock,
     _sse_queues,
@@ -82,6 +82,9 @@ def init_app(app: Flask, failure_mode: str = "bearing",
     with _init_lock:
         if state._initialized:
             return
+        # Инициализация Redis (опционально — при отсутствии REDIS_URL
+        # возвращает None и система работает на in-memory state).
+        redis_client.init_redis()
         app.config["SESSION_COOKIE_SECURE"] = not http_mode
         init_schema()
         _restore_login_attempts()
@@ -93,13 +96,20 @@ def init_app(app: Flask, failure_mode: str = "bearing",
         t3 = threading.Thread(target=_db_writer, daemon=True, name="DBWriter")
         t1.start(); t2.start(); t3.start()
         _worker_threads.extend([t1, t2, t3])
+        # Запуск SSE subscriber: при наличии Redis подписывается на канал
+        # и рассылает сообщения от других pod'ов в локальные SSE-очереди.
+        from radar.sse import _distribute_data
+        redis_client.set_sse_message_callback(_distribute_data)
+        redis_client.start_sse_subscriber()
         state._initialized = True
         logger.info("Приложение инициализировано (http_mode=%s)", http_mode)
 
 
 def shutdown() -> None:
-    """Корректная остановка: сигнал → ожидание потоков → SSE-close → пул."""
+    """Корректная остановка: сигнал → ожидание потоков → SSE-close → Redis → пул."""
     _stop_event.set()
+    # Остановка SSE subscriber до закрытия Redis-соединения.
+    redis_client.stop_sse_subscriber()
     if state._bot:
         state._bot.stop()
     # Ждём worker-потоков, чтобы не закрыть пул, пока они держат соединение.
@@ -114,6 +124,8 @@ def shutdown() -> None:
                 pass
         _sse_queues.clear()
         _sse_ip_map.clear()
+    # Закрытие Redis-соединения после остановки всех потоков.
+    redis_client.close()
     close_pool()
 
 
