@@ -34,3 +34,5 @@ python-dotenv>=1.0,<2.0
 # Redis — внешнее хранилище state для multi-pod K8s (history, alert counts, SSE Pub/Sub).
 # Опционален: без REDIS_URL система работает на in-memory структурах.
 redis>=5.0,<6.0
+# Alembic — миграции схемы БД. Заменяет ручные CREATE TABLE / ALTER TABLE.
+alembic>=1.13,<2.0

@@ -11,9 +11,11 @@ gunicorn.conf.py — production-конфигурация WSGI-сервера.
     целиком, т.к. gthread обрабатывает их в отдельных потоках.
   - Graceful shutdown: вызывает web_dashboard.shutdown() для остановки
     фоновых потоков и сброса пула БД.
+  - LOG_FORMAT=json → JSON-логи (Loki/ELK); text → человекочитаемые.
 """
 
-import multiprocessing  # noqa: F401  — оставлено как подсказка для будущих правок
+import logging
+import multiprocessing  # noqa: F401  — оставлено как подсказку для будущих правок
 import os
 
 # ── Сеть ─────────────────────────────────────────────────────────────────────
@@ -37,7 +39,29 @@ accesslog = "-"
 errorlog = "-"
 loglevel = os.getenv("GUNICORN_LOGLEVEL", "info")
 
-# ── Хуки жизненного цикла ────────────────────────────────────────────────────
+
+def on_starting(server):
+    from radar.config import LOG_FORMAT
+    if LOG_FORMAT != "json":
+        return
+    from radar.logging_json import JsonFormatter
+    _json = JsonFormatter()
+    for logger in (server.log.error_log, server.log.access_log):
+        for h in logger.handlers:
+            h.setFormatter(_json)
+
+
+def post_worker_init(worker):
+    from radar.config import LOG_FORMAT
+    if LOG_FORMAT != "json":
+        return
+    from radar.logging_json import JsonFormatter
+    _json = JsonFormatter()
+    for h in logging.getLogger().handlers:
+        h.setFormatter(_json)
+
+
+# ── Хуки жизненного цикла ───────────────────────────────────────────────────
 def worker_exit(server, worker):
     """Корректно останавливаем фоновые потоки и закрываем пул БД."""
     try:

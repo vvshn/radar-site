@@ -72,6 +72,12 @@ execute.txt
 # ── Docker ──────────────────────────────────────────────────────────────────
 docker-compose.override.yml
 
+# ── Helm ────────────────────────────────────────────────────────────────────
+helm/radar/charts/*.tgz
+helm/radar/charts/postgresql/
+helm/radar/charts/redis/
+helm/radar/Chart.lock
+
 # ── Прочее ──────────────────────────────────────────────────────────────────
 *.bak
 *.tmp

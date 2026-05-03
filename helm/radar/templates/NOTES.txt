@@ -1,0 +1,15 @@
+РАДАР установлен!
+
+  Приложение:   {{ include "radar.fullname" . }}
+  Namespace:    {{ .Release.Namespace }}
+  PUMP_ID:      {{ .Values.pump.id }}
+  Image:        {{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}
+
+{{- if .Values.ingress.enabled }}
+  URL:          https://{{ (index .Values.ingress.hosts 0).host }}
+{{- else }}
+  Port-forward: kubectl port-forward svc/{{ include "radar.fullname" . }} 5000:5000
+{{- end }}
+
+  Проверка:
+    kubectl get pods -l app.kubernetes.io/instance={{ .Release.Name }}

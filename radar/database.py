@@ -3,11 +3,18 @@ database.py — Унифицированный слой доступа к БД (
 
 DATABASE_URL = "postgresql://user:pass@host:5432/radar"  → PostgreSQL
 DATABASE_URL = ""                                         → SQLite (разработка)
+
+Миграции схемы — через Alembic (alembic/). init_schema() вызывает
+alembic.command.upgrade("head") вместо ручных CREATE TABLE.
 """
 
 import logging
+import os
 import threading
 from contextlib import contextmanager
+
+from alembic import command
+from alembic.config import Config as AlembicConfig
 
 from radar import config as cfg
 
@@ -141,88 +148,25 @@ def upsert_sub() -> str:
     )
 
 
+def _alembic_cfg() -> AlembicConfig:
+    project_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    alembic_ini = os.path.join(project_dir, "alembic.ini")
+    alembic_cfg = AlembicConfig(alembic_ini)
+    alembic_cfg.set_main_option("script_location", os.path.join(project_dir, "alembic"))
+    if BACKEND == "pg":
+        alembic_cfg.set_main_option("sqlalchemy.url", _url)
+    else:
+        alembic_cfg.set_main_option("sqlalchemy.url", "sqlite:///" + cfg.DB_FILE)
+    return alembic_cfg
+
+
 # ── Создание схемы ───────────────────────────────────────────────────────────
 def init_schema() -> None:
-    """Создаёт пул соединений и все таблицы."""
+    """Создаёт пул соединений и накатывает миграции Alembic до head."""
     _create_pool()
 
-    if BACKEND == "pg":
-        ddl = [
-            # ── Таблица насосов ──────────────────────────────────────────────
-            # Регистрируется при старте каждого pod'а. Один pod = один насос.
-            # В K8s несколько Deployments (по одному на насос) пишут в общую БД.
-            """CREATE TABLE IF NOT EXISTS pumps(
-                id VARCHAR(64) PRIMARY KEY,
-                name VARCHAR(128) NOT NULL,
-                description TEXT,
-                created_at DOUBLE PRECISION)""",
-            """CREATE TABLE IF NOT EXISTS history(
-                id SERIAL PRIMARY KEY,
-                ts DOUBLE PRECISION, time VARCHAR(16),
-                pump_id VARCHAR(64) NOT NULL DEFAULT 'cn1000-180-3',
-                vibration DOUBLE PRECISION, temperature DOUBLE PRECISION,
-                pressure DOUBLE PRECISION, suction_pressure DOUBLE PRECISION,
-                current DOUBLE PRECISION, health DOUBLE PRECISION,
-                status VARCHAR(32))""",
-            """CREATE TABLE IF NOT EXISTS events(
-                id SERIAL PRIMARY KEY,
-                time VARCHAR(16), type VARCHAR(32),
-                message TEXT, ts DOUBLE PRECISION,
-                pump_id VARCHAR(64) NOT NULL DEFAULT 'cn1000-180-3')""",
-            """CREATE TABLE IF NOT EXISTS audit_log(
-                id SERIAL PRIMARY KEY,
-                ts VARCHAR(32), username VARCHAR(64),
-                ip VARCHAR(64), success INTEGER, reason TEXT)""",
-            """CREATE TABLE IF NOT EXISTS push_subscriptions(
-                id SERIAL PRIMARY KEY,
-                endpoint TEXT UNIQUE NOT NULL,
-                p256dh TEXT NOT NULL, auth TEXT NOT NULL,
-                username VARCHAR(64), created_at DOUBLE PRECISION)""",
-            "CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts)",
-            "CREATE INDEX IF NOT EXISTS idx_history_ts ON history(ts)",
-            "CREATE INDEX IF NOT EXISTS idx_history_pump ON history(pump_id)",
-            "CREATE INDEX IF NOT EXISTS idx_events_pump ON events(pump_id)",
-        ]
-    else:
-        ddl = [
-            """CREATE TABLE IF NOT EXISTS pumps(
-                id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                description TEXT,
-                created_at REAL)""",
-            """CREATE TABLE IF NOT EXISTS history(
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                ts REAL, time TEXT,
-                pump_id TEXT NOT NULL DEFAULT 'cn1000-180-3',
-                vibration REAL, temperature REAL,
-                pressure REAL, suction_pressure REAL, current REAL,
-                health REAL, status TEXT)""",
-            """CREATE TABLE IF NOT EXISTS events(
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                time TEXT, type TEXT, message TEXT, ts REAL,
-                pump_id TEXT NOT NULL DEFAULT 'cn1000-180-3')""",
-            """CREATE TABLE IF NOT EXISTS audit_log(
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                ts TEXT, username TEXT, ip TEXT,
-                success INTEGER, reason TEXT)""",
-            """CREATE TABLE IF NOT EXISTS push_subscriptions(
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                endpoint TEXT UNIQUE NOT NULL,
-                p256dh TEXT NOT NULL, auth TEXT NOT NULL,
-                username TEXT, created_at REAL)""",
-            "CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts)",
-            "CREATE INDEX IF NOT EXISTS idx_history_ts ON history(ts)",
-            "CREATE INDEX IF NOT EXISTS idx_history_pump ON history(pump_id)",
-            "CREATE INDEX IF NOT EXISTS idx_events_pump ON events(pump_id)",
-        ]
-
-    with get_db() as cur:
-        for stmt in ddl:
-            cur.execute(stmt)
-        # Миграция: добавляем pump_id в существующие таблицы (при обновлении
-        # с версии без мульти-насосной поддержки). Ошибки (колонка уже есть)
-        # подавляются — это безопасно для обеих БД.
-        _migrate_add_pump_id(cur)
+    cfg_alembic = _alembic_cfg()
+    command.upgrade(cfg_alembic, "head")
 
     logger.info("[db] Схема инициализирована (%s)", BACKEND)
 
@@ -247,41 +191,6 @@ def close_pool() -> None:
         except Exception as e:
             logger.warning("[db] close sqlite tls: %s", e)
         _tls.conn = None
-
-
-def _migrate_add_pump_id(cur) -> None:
-    """Добавляет колонку pump_id в history и events, если её ещё нет.
-
-    Вызывается из init_schema() после CREATE TABLE IF NOT EXISTS.
-    При обновлении с single-pump версии колонок нет — ALTER TABLE
-    добавит их со значением по умолчанию. При чистой установке
-    CREATE TABLE уже создал колонки — ALTER TABLE упадёт,
-    ошибка подавляется.
-    """
-    default_id = "cn1000-180-3"
-    for table in ("history", "events"):
-        try:
-            if BACKEND == "pg":
-                cur.execute(
-                    f"ALTER TABLE {table} ADD COLUMN pump_id VARCHAR(64) "
-                    f"NOT NULL DEFAULT '{default_id}'"
-                )
-            else:
-                cur.execute(
-                    f"ALTER TABLE {table} ADD COLUMN pump_id TEXT "
-                    f"NOT NULL DEFAULT '{default_id}'"
-                )
-        except Exception:
-            pass  # Колонка уже существует — это нормально
-    # Создаём индексы для pump_id (если созданы — будет no-op для IF NOT EXISTS)
-    for idx_sql in (
-        "CREATE INDEX IF NOT EXISTS idx_history_pump ON history(pump_id)",
-        "CREATE INDEX IF NOT EXISTS idx_events_pump ON events(pump_id)",
-    ):
-        try:
-            cur.execute(idx_sql)
-        except Exception:
-            pass
 
 
 def register_pump(pump_id: str, name: str, description: str = "") -> None:

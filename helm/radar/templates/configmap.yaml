@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "radar.fullname" . }}-config
+  labels:
+    {{- include "radar.labels" . | nindent 4 }}
+data:
+  PUMP_ID: {{ .Values.pump.id | quote }}
+  PUMP_NAME: {{ .Values.pump.name | quote }}
+  LOG_FORMAT: {{ .Values.app.logFormat | quote }}
+  GUNICORN_LOGLEVEL: {{ .Values.app.logLevel | quote }}
+  GUNICORN_THREADS: {{ .Values.app.gunicornThreads | quote }}
+  DB_RETENTION_HOURS: {{ .Values.app.dbRetentionHours | quote }}
+  TRUST_PROXY: {{ .Values.app.trustProxy | quote }}
+  MAX_LOGIN_ATTEMPTS: {{ .Values.app.maxLoginAttempts | quote }}
+  LOCKOUT_SECONDS: {{ .Values.app.lockoutSeconds | quote }}
+  SESSION_TIMEOUT: {{ .Values.app.sessionTimeout | quote }}
+  BCRYPT_ROUNDS: {{ .Values.app.bcryptRounds | quote }}
+  VAPID_SUBJECT: {{ .Values.app.vapid.subject | default "" | quote }}

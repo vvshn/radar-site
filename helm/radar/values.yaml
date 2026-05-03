@@ -1,0 +1,306 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# РАДАР — Helm values
+#
+# Минимальный запуск:
+#   helm install radar ./helm/radar \
+#     --set secretKey=$(python -c "import secrets; print(secrets.token_hex(32))") \
+#     --set postgres.password=<your-password>
+# ─────────────────────────────────────────────────────────────────────────────
+
+replicaCount: 1
+
+image:
+  repository: radar
+  tag: ""          # пусто → .Chart.AppVersion
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+podLabels: {}
+
+# ── PUMP_ID / PUMP_NAME ────────────────────────────────────────────────────
+# В multi-pump развёртывании каждый release получает свой PUMP_ID.
+pump:
+  id: cn1000-180-3
+  name: "\u0426\u041d-1000-180-3"
+
+# ── Секреты ────────────────────────────────────────────────────────────────
+secretKey: ""       # ОБЯЗАТЕЛЬНО: secrets.token_hex(32)
+
+# ── PostgreSQL ─────────────────────────────────────────────────────────────
+# Три варианта:
+#   1) Bitnami-подчарт:        postgresql.enabled=true, задать postgresql.auth.*
+#   2) Внешняя managed-БД:     postgresql.enabled=false, задать postgres.external.*
+#   3) Существующий Secret:    postgresql.enabled=false, задать postgres.external.existingSecret
+postgresql:
+  enabled: false
+
+  auth:
+    postgresPassword: ""     # пароль суперпользователя postgres
+    username: radar
+    password: ""             # ОБЯЗАТЕЛЬНО при enabled=true
+    database: radar
+    existingSecret: ""       # имя существующего Secret (ключ: password)
+
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: "1"
+        memory: 256Mi
+
+# Подключение к внешнему PostgreSQL (при postgresql.enabled=false)
+postgres:
+  external:
+    host: ""                 # пусто → localhost (для отладки)
+    port: 5432
+    database: radar
+    username: radar
+    password: ""             # пароль — ОБЯЗАТЕЛЕН даже при existingSecret
+                              # (Helm не может читать из чужого Secret при рендеринге)
+    # existingSecret: если требуется пробросить пароль из внешнего Secret
+    # в доп. контейнер/init-container — не используется для DATABASE_URL.
+    existingSecret: ""
+    existingSecretKey: password
+
+# ── Redis ───────────────────────────────────────────────────────────────────
+# Три варианта (аналогично PostgreSQL):
+#   1) Bitnami-подчарт:        redis.enabled=true
+#   2) Внешний Redis:          redis.enabled=false, задать redisExternal.*
+#   3) Без пароля:             redis.enabled=false, redisExternal.password=""
+redis:
+  enabled: false
+
+  auth:
+    password: ""             # ОБЯЗАТЕЛЬНО при enabled=true
+    existingSecret: ""       # имя существующего Secret (ключ: redis-password)
+    existingSecretPasswordKey: redis-password
+
+  master:
+    persistence:
+      enabled: true
+      size: 2Gi
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: "0.5"
+        memory: 128Mi
+    extraFlags:
+      - "--maxmemory 64mb"
+      - "--maxmemory-policy allkeys-lru"
+      - "--appendonly yes"
+
+# Подключение к внешнему Redis (при redis.enabled=false)
+redisExternal:
+  host: ""                   # пусто → localhost
+  port: 6379
+  password: ""
+  existingSecret: ""         # аналогично postgres.external.existingSecret
+  existingSecretKey: redis-password
+
+# ── Приложение ─────────────────────────────────────────────────────────────
+app:
+  logFormat: json   # json | text
+  logLevel: info
+  dbRetentionHours: 168
+  trustProxy: true
+  gunicornThreads: 16
+  gunicornTimeout: 300
+
+  # Telegram-бот (опционально)
+  telegram:
+    botToken: ""
+    chatId: ""
+
+  # Web Push VAPID (опционально)
+  vapid:
+    subject: ""
+
+  # Безопасность
+  maxLoginAttempts: 5
+  lockoutSeconds: 300
+  sessionTimeout: 1800
+  bcryptRounds: 12
+
+# ── Deployment ─────────────────────────────────────────────────────────────
+strategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxUnavailable: 0
+    maxSurge: 1
+
+# ── Service ────────────────────────────────────────────────────────────────
+service:
+  type: ClusterIP
+  port: 5000
+  annotations: {}
+
+# ── Ingress ────────────────────────────────────────────────────────────────
+ingress:
+  enabled: false
+  className: "nginx"
+  annotations: {}
+  hosts: []
+  #   - host: radar.example.com
+  #     paths:
+  #       - path: /
+  #         pathType: Prefix
+  tls: []
+  #   - secretName: radar-tls
+  #     hosts: [radar.example.com]
+
+# ── cert-manager ───────────────────────────────────────────────────────────
+# Автоматический TLS через Let's Encrypt. Требует установленный cert-manager
+# в кластере (https://cert-manager.io/docs/installation/).
+#
+# Два режима:
+#   1) clusterIssuer.enabled=true  — чарт создаёт ClusterIssuer
+#   2) clusterIssuer.enabled=false — используем существующий ClusterIssuer
+#      (указать имя в ingress.annotations)
+clusterIssuer:
+  enabled: false
+  name: letsencrypt-prod
+  server: https://acme-v02.api.letsencrypt.org/directory
+  email: ""              # ОБЯЗАТЕЛЬНО при enabled=true
+  solvers:
+    - http01:
+        ingress:
+          ingressClassName: nginx
+
+# ── Health probes ──────────────────────────────────────────────────────────
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  initialDelaySeconds: 15
+  periodSeconds: 30
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /readyz
+    port: http
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+startupProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 5
+  failureThreshold: 12
+
+# ── Resources ──────────────────────────────────────────────────────────────
+# Burstable QoS: requests < limits. Pod может burst, но при node pressure
+# получает приоритет выше BestEffort.
+#
+# Профилирование radar (scikit-learn, matplotlib PDF, SSE long-poll):
+#   idle:          ~80 MB RSS, <5% CPU
+#   норма:         ~150 MB, 10-30% CPU (data_loop 1 тик/с + HTTP)
+#   пик (PDF):     ~350 MB, 80% CPU (reportlab + matplotlib)
+#   SSE 100 клиен: ~200 MB, 15% CPU (gthread 16 threads)
+resources:
+  requests:
+    cpu: 200m
+    memory: 256Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi
+
+# ── HPA ────────────────────────────────────────────────────────────────────
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 80
+  targetMemoryUtilizationPercentage: 80
+
+# ── PDB ────────────────────────────────────────────────────────────────────
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1   # для replicaCount=1 гарантирует 0-даунтайм при voluntary eviction
+
+# ── Security context ───────────────────────────────────────────────────────
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: false
+  capabilities:
+    drop: [ALL]
+
+# ── Extra env vars ─────────────────────────────────────────────────────────
+extraEnv: []
+#   - name: FOO
+#     value: bar
+
+extraEnvFrom: []
+#   - configMapRef:
+#       name: my-config
+
+# ── Node selector / tolerations / affinity ─────────────────────────────────
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# ── Topology spread ───────────────────────────────────────────────────────
+# Распределяет поды по разным узлам для HA. Активно при replicaCount > 1.
+topologySpreadConstraints: []
+#   - maxSkew: 1
+#     topologyKey: kubernetes.io/hostname
+#     whenUnsatisfiable: DoNotSchedule
+#     labelSelector:
+#       matchLabels:
+#         app.kubernetes.io/name: radar
+
+# ── Extra volumes ──────────────────────────────────────────────────────────
+extraVolumes: []
+extraVolumeMounts: []
+
+# ── Network Policies ───────────────────────────────────────────────────────
+# Ограничиваем трафик на уровне namespace:
+#   ingress-controller → app:5000
+#   app → postgres:5432, redis:6379, DNS, внешние API (Telegram/Push)
+#
+# Требует CNI с поддержкой NetworkPolicy (Calico, Cilium, AWS VPC и т.п.).
+networkPolicy:
+  enabled: true
+
+  # Метки Ingress-контроллера для ingress-правила.
+  # Зависит от установки: nginx-ingress → app.kubernetes.io/name=ingress-nginx
+  ingressController:
+    namespace: ingress-nginx
+    podLabels:
+      app.kubernetes.io/name: ingress-nginx
+
+  # Дополнительные egress-правила (помимо DNS, PostgreSQL, Redis).
+  # Telegram API и Web Push требуют 443 наружу.
+  extraEgress: []
+  #   - to:
+  #       - ipBlock:
+  #           cidr: 0.0.0.0/0
+  #     ports:
+  #       - port: 443

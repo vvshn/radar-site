@@ -27,6 +27,7 @@ from radar import dashboard as _dashboard
 from radar import pwa as _pwa
 from radar import report as _report
 from radar import routes_auth as _routes_auth
+from radar import health as _health
 from radar import security as _security
 from radar import sri as _sri
 from radar import sse as _sse
@@ -142,6 +143,7 @@ app.config.update(
 # Регистрация роутных модулей
 # ─────────────────────────────────────────────────────────────────────────────
 _security.register(app)                         # заголовки + CSP
+_health.register(app)                           # /healthz, /readyz
 _sri.register(app)                              # Jinja global `sri()` для integrity=
 _csp.register(app, csrf, limiter)               # /api/csp-report
 _pwa.register(app, limiter)                     # /sw.js, /pwa/icon, /api/push/*

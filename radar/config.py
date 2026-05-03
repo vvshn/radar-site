@@ -100,3 +100,8 @@ REDIS_URL = os.getenv("REDIS_URL", "")
 
 # ── Сеть ────────────────────────────────────────────────────────────────────
 TRUST_PROXY = os.getenv("TRUST_PROXY", "").lower() in ("1", "true", "yes")
+
+# ── Логирование ──────────────────────────────────────────────────────────────
+# json  → JSON (одна строка, для Loki/ELK/Grafana в K8s).
+# text  → человекочитаемый (по умолчанию, для dev / консоли).
+LOG_FORMAT = os.getenv("LOG_FORMAT", "text").lower()

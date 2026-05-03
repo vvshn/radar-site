@@ -20,11 +20,8 @@ try:
 except ImportError:
     pass
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s  %(message)s",
-    datefmt="%H:%M:%S",
-)
+from radar.logging_json import setup_logging
+setup_logging()
 logger = logging.getLogger(__name__)
 
 _running = True
