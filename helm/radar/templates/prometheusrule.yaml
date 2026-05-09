@@ -1,0 +1,21 @@
+{{/*
+PrometheusRule — alerting rules for Prometheus Operator.
+Deploys when monitoring.prometheus.alerting.enabled=true.
+If Prometheus Operator is not installed, rules can be loaded
+manually via --rule.files flag.
+
+Uses {{` `}} to escape Prometheus template vars from Go templating.
+*/}}
+{{- if .Values.monitoring.prometheus.alerting.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "radar.fullname" . }}-alerts
+  labels:
+    {{- include "radar.labels" . | nindent 4 }}
+    {{- with .Values.monitoring.prometheus.alerting.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+{{ .Files.Get "files/radar-alerts.yml" | indent 2 }}
+{{- end }}

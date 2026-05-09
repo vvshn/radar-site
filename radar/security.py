@@ -25,6 +25,8 @@ radar/security.py — HTTP security headers для всех ответов пр�
 
 from flask import Flask
 
+from radar import config as cfg
+
 
 CSP_REPORT_GROUP = "csp-endpoint"
 CSP_REPORT_URI = "/api/csp-report"
@@ -60,7 +62,12 @@ def register(app: Flask) -> None:
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["X-XSS-Protection"] = "0"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        response.headers["Content-Security-Policy"] = _CSP_POLICY
+
+        csp = _CSP_POLICY
+        if cfg.GRAFANA_URL:
+            csp += f"; frame-src {cfg.GRAFANA_URL}"
+        response.headers["Content-Security-Policy"] = csp
+
         response.headers["Report-To"] = _REPORT_TO_HEADER
         # HSTS — только при SESSION_COOKIE_SECURE=True (прокси-признак HTTPS).
         # Читаем из app.config, а не из замыкания: init_app() переключает

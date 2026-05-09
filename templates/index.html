@@ -19,6 +19,7 @@
 {% set nav = [
     ('pageDash',    'icon-grid',     'Дашборд',  'Панель мониторинга'),
     ('pageCharts',  'icon-bars',     'Графики',  'Графики'),
+    ('pageObs',     'icon-bars',     'Мониторинг', 'Наблюдаемость'),
     ('pageEvents',  'icon-list',     'События',  'События'),
     ('pageActions', 'icon-settings', 'Действия', 'Дополнительные действия'),
 ] %}
@@ -239,6 +240,39 @@
     </div>
   </section>
 
+  <!-- OBSERVABILITY -->
+  <section class="page" id="pageObs" aria-label="Мониторинг">
+    <div class="section-header"><h2>Наблюдаемость</h2><div class="section-line"></div></div>
+    <div id="obsNoData" class="card obs-nodata">
+      <div class="obs-nodata-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><use href="/static/icons.svg#icon-bars"/></svg>
+      </div>
+      <p>Подключите Prometheus и Grafana для отображения метрик.</p>
+      <p class="obs-nodata-hint">Установите <code>PROMETHEUS_URL</code> и <code>GRAFANA_URL</code> в переменных окружения.</p>
+    </div>
+    <div id="obsPrometheus" class="hidden">
+      <div class="obs-grid">
+        {% for q in [
+          ('obs_health', 'Здоровье насоса'),
+          ('obs_requests', 'Запросы/с'),
+          ('obs_latency', 'Latency p95'),
+          ('obs_alerts', 'Алерты / 5мин'),
+          ('obs_sse', 'SSE-клиенты'),
+          ('obs_degradation', 'Деградация'),
+        ] %}
+        <div class="obs-chart card">
+          <div class="obs-chart-title">{{ q[1] }}</div>
+          <div class="obs-chart-canvas"><canvas id="{{ q[0] }}"></canvas></div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    <div id="obsGrafana" class="hidden">
+      <div class="section-header"><h3>Панели Grafana</h3><div class="section-line"></div></div>
+      <div class="obs-grafana-grid" id="obsGrafanaPanels"></div>
+    </div>
+  </section>
+
   <!-- EVENTS -->
   <section class="page" id="pageEvents" aria-label="События">
     <div class="section-header"><h2>События</h2><div class="section-line"></div></div>
@@ -325,6 +359,7 @@
 <script src="/static/sse.js" integrity="{{ sri('sse.js') }}" defer></script>
 <script src="/static/events.js" integrity="{{ sri('events.js') }}" defer></script>
 <script src="/static/push.js" integrity="{{ sri('push.js') }}" defer></script>
+<script src="/static/observability.js" integrity="{{ sri('observability.js') }}" defer></script>
 <script src="/static/nav.js" integrity="{{ sri('nav.js') }}" defer></script>
 <script src="/static/app.js" integrity="{{ sri('app.js') }}" defer></script>
 </body>

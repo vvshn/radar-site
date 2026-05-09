@@ -752,5 +752,36 @@ button.action-btn { -webkit-appearance:none; appearance:none; }
 /* ── Desktop Layout Improvements ── */
 @media (min-width:960px) {
   .content { scroll-behavior:smooth; }
-  #pageDash, #pageCharts, #pageActions { scroll-margin-top:20px; }
+  #pageDash, #pageCharts, #pageObs, #pageEvents, #pageActions { scroll-margin-top:20px; }
+}
+
+/* ── Observability / Monitoring ── */
+.obs-nodata { text-align:center; padding:40px 16px; color:var(--text-3); }
+.obs-nodata-icon svg { width:40px; height:40px; opacity:.4; margin-bottom:12px; }
+.obs-nodata p { margin:4px 0; font-size:13px; }
+.obs-nodata-hint { font-size:11px !important; color:var(--text-4); }
+.obs-nodata code { font-family:var(--mono); font-size:11px; background:var(--surface-2); padding:2px 6px; border-radius:4px; }
+
+.obs-grid {
+  display:grid; grid-template-columns:1fr; gap:12px; padding:0 16px 16px;
+}
+@media (min-width:600px) { .obs-grid { grid-template-columns:1fr 1fr; } }
+@media (min-width:960px) { .obs-grid { grid-template-columns:1fr 1fr 1fr; padding:0 0 16px; } }
+
+.obs-chart { padding:12px; }
+.obs-chart-title { font-size:10px; font-weight:600; color:var(--text-3); text-transform:uppercase; letter-spacing:1px; margin-bottom:8px; }
+.obs-chart-canvas { position:relative; height:120px; }
+
+.obs-grafana-grid {
+  display:grid; grid-template-columns:1fr; gap:12px; padding:0 16px 16px;
+}
+@media (min-width:960px) { .obs-grafana-grid { grid-template-columns:1fr 1fr; padding:0 0 16px; } }
+
+.obs-iframe-wrap { overflow:hidden; padding:0; }
+.obs-iframe-title { font-size:10px; font-weight:600; color:var(--text-3); text-transform:uppercase; letter-spacing:1px; padding:10px 12px 6px; }
+.obs-iframe-wrap iframe { width:100%; height:260px; border:none; border-radius:0 0 8px 8px; }
+
+.section-header h3 {
+  font-size:11px; font-weight:600; color:var(--text-3);
+  text-transform:uppercase; letter-spacing:2px; margin:0;
 }

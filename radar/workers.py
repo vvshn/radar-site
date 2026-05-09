@@ -42,6 +42,7 @@ from radar.integrations.telegram_bot import TelegramBot, make_alert_callback
 from radar import state
 from radar import store
 from radar.auth import _purge_login_attempts
+from radar.metrics import alerts_total as _alerts_total
 from radar.sse import _broadcast
 from radar.state import (
     _AUDIT_INSERT_SQL,
@@ -146,6 +147,7 @@ def _init_simulator(failure_mode: str = "bearing", degradation_rate: float = 0.0
         r, d = record.report, record.data
         # Dual-write: in-memory + Redis (если доступен)
         store.alert_count_increment(cfg.PUMP_ID, r.alert_level.value)
+        _alerts_total.labels(pump_id=cfg.PUMP_ID, level=r.alert_level.value).inc()
         msg = (f"Health={r.health:.1f}, V={d.get('vibration', 0):.3f}, "
                f"T={d.get('temperature', 0):.1f}, P={d.get('pressure', 0):.3f}, "
                f"Ps={d.get('suction_pressure', 0):.2f}, I={d.get('current', 0):.2f}")

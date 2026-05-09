@@ -1,0 +1,290 @@
+groups:
+  # ── Насос ──────────────────────────────────────────────────────────────────
+  - name: radar-pump
+    rules:
+      - alert: RadarPumpHealthCritical
+        expr: radar_pump_health < 25
+        for: 1m
+        labels:
+          severity: critical
+          team: radar
+        annotations:
+          summary: "Насос {{ $labels.pump_id }} — критическое здоровье"
+          description: >-
+            Health index насоса {{ $labels.pump_id }} =
+            {{ $value | printf "%.1f" }}% (< 25%).
+            Требуется немедленное вмешательство.
+          runbook: "https://docs.radar.local/runbooks/pump-health-critical"
+
+      - alert: RadarPumpHealthWarning
+        expr: 25 <= radar_pump_health < 50
+        for: 3m
+        labels:
+          severity: warning
+          team: radar
+        annotations:
+          summary: "Насос {{ $labels.pump_id }} — низкое здоровье"
+          description: >-
+            Health index насоса {{ $labels.pump_id }} =
+            {{ $value | printf "%.1f" }}% (25–50%).
+            Рекомендуется проверка.
+
+      - alert: RadarPumpDegradationHigh
+        expr: radar_pump_degradation > 0.8
+        for: 2m
+        labels:
+          severity: critical
+          team: radar
+        annotations:
+          summary: "Насос {{ $labels.pump_id }} — высокая деградация"
+          description: >-
+            Уровень деградации {{ $labels.pump_id }} =
+            {{ $value | printf "%.2f" }} (> 80%).
+            Близок к полному отказу.
+
+      - alert: RadarPumpDegradationWarning
+        expr: 0.5 < radar_pump_degradation <= 0.8
+        for: 5m
+        labels:
+          severity: warning
+          team: radar
+        annotations:
+          summary: "Насос {{ $labels.pump_id }} — повышенная деградация"
+          description: >-
+            Уровень деградации {{ $labels.pump_id }} =
+            {{ $value | printf "%.2f" }} (50–80%).
+            Усиленный мониторинг.
+
+  # ── Алерты ─────────────────────────────────────────────────────────────────
+  - name: radar-alerts
+    rules:
+      - alert: RadarAlertsBurst
+        expr: sum(increase(radar_alerts_total[5m])) > 10
+        for: 1m
+        labels:
+          severity: warning
+          team: radar
+        annotations:
+          summary: "Всплеск алертов РАДАР"
+          description: >-
+            За последние 5 минут сгенерировано
+            {{ $value | printf "%.0f" }} алертов. Возможна аномалия.
+
+      - alert: RadarAlertsCriticalBurst
+        expr: sum(increase(radar_alerts_total{level="critical"}[5m])) > 3
+        for: 1m
+        labels:
+          severity: critical
+          team: radar
+        annotations:
+          summary: "Критический всплеск алертов"
+          description: >-
+            За 5 мин {{ $value | printf "%.0f" }} критических алертов.
+            Насос может отказать.
+
+  # ── API / latency ──────────────────────────────────────────────────────────
+  - name: radar-api
+    rules:
+      - alert: RadarHighLatencyWarning
+        expr: >-
+          histogram_quantile(0.95,
+            sum by (le) (rate(radar_http_request_duration_seconds_bucket[5m]))
+          ) > 2
+        for: 5m
+        labels:
+          severity: warning
+          team: radar
+        annotations:
+          summary: "Высокий latency API РАДАР"
+          description: >-
+            p95 latency = {{ $value | printf "%.2f" }}s (> 2s).
+            Возможна деградация сервиса.
+
+      - alert: RadarHighLatencyCritical
+        expr: >-
+          histogram_quantile(0.95,
+            sum by (le) (rate(radar_http_request_duration_seconds_bucket[5m]))
+          ) > 5
+        for: 3m
+        labels:
+          severity: critical
+          team: radar
+        annotations:
+          summary: "Критический latency API РАДАР"
+          description: >-
+            p95 latency = {{ $value | printf "%.2f" }}s (> 5s).
+            Сервис практически неработоспособен.
+
+      - alert: RadarHighErrorRate
+        expr: >-
+          sum(rate(radar_http_requests_total{status=~"5.."}[5m]))
+            / sum(rate(radar_http_requests_total[5m])) > 0.05
+        for: 3m
+        labels:
+          severity: warning
+          team: radar
+        annotations:
+          summary: "Высокий процент ошибок 5xx"
+          description: >-
+            Доля 5xx ответов = {{ $value | printf "%.1f" }}%.
+            Порог — 5%.
+
+      - alert: RadarHighErrorRateCritical
+        expr: >-
+          sum(rate(radar_http_requests_total{status=~"5.."}[5m]))
+            / sum(rate(radar_http_requests_total[5m])) > 0.20
+        for: 2m
+        labels:
+          severity: critical
+          team: radar
+        annotations:
+          summary: "Критический процент ошибок 5xx"
+          description: >-
+            Доля 5xx ответов = {{ $value | printf "%.1f" }}%.
+            Порог — 20%. Сервис некорректно обрабатывает запросы.
+
+      - alert: RadarDBWriteQueueOverflow
+        expr: radar_db_write_queue_size > 500
+        for: 2m
+        labels:
+          severity: warning
+          team: radar
+        annotations:
+          summary: "Очередь записи в БД переполнена"
+          description: >-
+            Размер очереди DB Writer =
+            {{ $value | printf "%.0f" }} (> 500). Записи могут теряться.
+
+      - alert: RadarDBWritesDropped
+        expr: increase(radar_db_write_dropped_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+          team: radar
+        annotations:
+          summary: "Потеря записей DB Writer"
+          description: >-
+            За 5 мин потеряно {{ $value | printf "%.0f" }} записей
+            из-за переполнения очереди.
+
+      - alert: RadarSSEClientsHigh
+        expr: radar_sse_connections > 100
+        for: 5m
+        labels:
+          severity: warning
+          team: radar
+        annotations:
+          summary: "Много SSE-клиентов"
+          description: >-
+            Активных SSE-соединений: {{ $value | printf "%.0f" }}.
+            Возможна нехватка ресурсов.
+
+  # ── Инфраструктура ─────────────────────────────────────────────────────────
+  - name: radar-infra
+    rules:
+      - alert: RadarTargetDown
+        expr: up{job="radar"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          team: radar
+        annotations:
+          summary: "РАДАР недоступен для Prometheus"
+          description: >-
+            Scrape target {{ $labels.instance }}
+            (job={{ $labels.job }}) — DOWN более 1 минуты.
+
+      - alert: RadarPostgresDown
+        expr: |
+          up{job=~"postgres.*"} == 0
+            or (pg_up == 0)
+            or (up{job=~"postgresql.*"} == 0)
+        for: 2m
+        labels:
+          severity: critical
+          team: radar
+        annotations:
+          summary: "PostgreSQL недоступен"
+          description: >-
+            PostgreSQL target {{ $labels.instance }} — DOWN
+            более 2 минут. Запись данных невозможна.
+          runbook: "https://docs.radar.local/runbooks/postgres-down"
+
+      - alert: RadarRedisDown
+        expr: |
+          up{job=~"redis.*"} == 0
+            or (redis_up == 0)
+        for: 2m
+        labels:
+          severity: critical
+          team: radar
+        annotations:
+          summary: "Redis недоступен"
+          description: >-
+            Redis target {{ $labels.instance }} — DOWN
+            более 2 минут. SSE и кэш неработоспособны.
+          runbook: "https://docs.radar.local/runbooks/redis-down"
+
+      - alert: RadarPodRestarted
+        expr: increase(kube_pod_container_status_restarts_total{container="radar"}[1h]) > 3
+        for: 5m
+        labels:
+          severity: warning
+          team: radar
+        annotations:
+          summary: "Под РАДАР перезапускается"
+          description: >-
+            Под {{ $labels.pod }} перезапущен
+            {{ $value | printf "%.0f" }} раз за последний час.
+            Возможен CrashLoopBackOff.
+          runbook: "https://docs.radar.local/runbooks/pod-restart"
+
+      - alert: RadarPodCrashLooping
+        expr: rate(kube_pod_container_status_restarts_total{container="radar"}[15m]) * 60 * 5 > 5
+        for: 5m
+        labels:
+          severity: critical
+          team: radar
+        annotations:
+          summary: "Под РАДАР в CrashLoopBackOff"
+          description: >-
+            Под {{ $labels.pod }} — частые рестарты
+            (> 5 за 15 мин). Проверьте логи пода.
+          runbook: "https://docs.radar.local/runbooks/crashloop"
+
+      - alert: RadarOOMKilled
+        expr: kube_pod_container_status_last_terminated_reason{container="radar",reason="OOMKilled"} == 1
+        for: 0m
+        labels:
+          severity: critical
+          team: radar
+        annotations:
+          summary: "Под РАДАР убит по OOM"
+          description: >-
+            Под {{ $labels.pod }} был убит по OOMKilled.
+            Увеличьте resources.limits.memory.
+          runbook: "https://docs.radar.local/runbooks/oomkilled"
+
+      - alert: RadarUptimeLow
+        expr: radar_uptime_seconds < 300
+        for: 2m
+        labels:
+          severity: warning
+          team: radar
+        annotations:
+          summary: "РАДАР недавно перезапущен"
+          description: >-
+            Uptime процесса = {{ $value | printf "%.0f" }}s (< 5 мин).
+            Возможен повторный рестарт.
+
+      - alert: RadarPodNotReady
+        expr: kube_pod_container_status_running{container="radar"} == 0
+        for: 3m
+        labels:
+          severity: critical
+          team: radar
+        annotations:
+          summary: "Под РАДАР не в состоянии Running"
+          description: >-
+            Под {{ $labels.pod }} не Running более 3 минут.
+            Текущее состояние контейнера — не running.

@@ -1,0 +1,23 @@
+{{/*
+Grafana Dashboard ConfigMap — auto-imported by Grafana sidecar
+(kiwigrid/k8s-sidecar or grafana-dashboard-provider) when the label
+`grafana_dashboard: "1"` is present.
+
+Dashboard JSON is inlined from monitoring/grafana/dashboards/radar-overview.json.
+*/}}
+{{- if .Values.monitoring.grafana.dashboard.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "radar.fullname" . }}-grafana-dashboard
+  labels:
+    {{- include "radar.labels" . | nindent 4 }}
+    grafana_dashboard: "1"
+  {{- with .Values.monitoring.grafana.dashboard.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+data:
+  radar-overview.json: |
+{{ .Files.Get "monitoring/grafana/dashboards/radar-overview.json" | indent 4 }}
+{{- end }}

@@ -284,6 +284,7 @@
     R.bindPush();
     bindRefresh();
     R.bindNetworkStatus();
+    R.initObservability();
 
     R.applyDesktopMode(R.desktopMql.matches);
     R.desktopMql.addEventListener('change', function (e) { R.applyDesktopMode(e.matches); });
@@ -293,7 +294,7 @@
       if (!R.desktopMql.matches) return;
       if (scrollTimeout) cancelAnimationFrame(scrollTimeout);
       scrollTimeout = requestAnimationFrame(function () {
-        var sections = ['pageDash', 'pageCharts', 'pageEvents', 'pageActions'];
+        var sections = ['pageDash', 'pageCharts', 'pageObs', 'pageEvents', 'pageActions'];
         var currentSection = 'pageDash';
 
         sections.forEach(function (sectionId) {

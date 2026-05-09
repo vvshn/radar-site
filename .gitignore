@@ -108,3 +108,5 @@ PRODUCTION_ROADMAP.md
 .worktrees/
 .security-key
 logs/security/
+.opencode
+opencode.json

@@ -89,6 +89,16 @@ spec:
         - port: {{ .Values.redisExternal.port }}
           protocol: TCP
     {{- end }}
+    {{- if .Values.monitoring.loki.enabled }}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - port: 3100
+          protocol: TCP
+        - port: 80
+          protocol: TCP
+    {{- end }}
     {{- range .Values.networkPolicy.extraEgress }}
     - {{ toYaml . | nindent 6 }}
     {{- end }}

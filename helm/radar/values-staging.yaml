@@ -1,0 +1,54 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# РАДАР — Staging values
+#
+# Отдельный namespace staging с пониженными ресурсами и коротким retention.
+# helm upgrade --install radar ./helm/radar -f values-staging.yaml ...
+# ─────────────────────────────────────────────────────────────────────────────
+
+replicaCount: 1
+
+pump:
+  id: cn1000-180-3-staging
+  name: "ЦН-1000-180-3 (staging)"
+
+image:
+  pullPolicy: Always
+
+app:
+  logFormat: json
+  logLevel: debug
+  dbRetentionHours: 24
+
+sealedSecret:
+  enabled: false
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: "0.5"
+    memory: 256Mi
+
+autoscaling:
+  enabled: false
+
+podDisruptionBudget:
+  enabled: false
+
+networkPolicy:
+  enabled: false
+
+monitoring:
+  prometheus:
+    enabled: true
+    interval: "30s"
+    alerting:
+      enabled: false
+  loki:
+    enabled: true
+  promtail:
+    enabled: false
+  grafana:
+    dashboard:
+      enabled: false
