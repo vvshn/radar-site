@@ -46,6 +46,7 @@ def register(app: Flask, limiter) -> None:
 
     @app.route("/")
     @login_required
+    @limiter.limit("60 per minute")
     def index():
         return render_template(
             "index.html",
@@ -59,6 +60,7 @@ def register(app: Flask, limiter) -> None:
 
     @app.route("/api/data")
     @login_required
+    @limiter.limit("120 per minute")
     def api_data():
         snapshot = store.history_snapshot(cfg.PUMP_ID)
         if not snapshot:
@@ -83,6 +85,7 @@ def register(app: Flask, limiter) -> None:
 
     @app.route("/api/events")
     @login_required
+    @limiter.limit("10 per minute")
     def api_events():
         try:
             with get_db() as cur:
@@ -95,6 +98,7 @@ def register(app: Flask, limiter) -> None:
 
     @app.route("/api/stats")
     @login_required
+    @limiter.limit("10 per minute")
     def api_stats():
         total_records = store.history_count(cfg.PUMP_ID)
         counts_snapshot = store.alert_counts_snapshot(cfg.PUMP_ID)
@@ -107,6 +111,7 @@ def register(app: Flask, limiter) -> None:
 
     @app.route("/api/audit")
     @requires_permission("audit_log")
+    @limiter.limit("10 per minute")
     def api_audit():
         try:
             with get_db() as cur:
@@ -128,6 +133,7 @@ def register(app: Flask, limiter) -> None:
 
     @app.route("/api/pumps")
     @login_required
+    @limiter.limit("20 per minute")
     def api_pumps():
         """Список всех зарегистрированных насосов (из таблицы pumps)."""
         try:

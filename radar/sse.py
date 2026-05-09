@@ -170,9 +170,11 @@ def stream():
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
-def register(app: Flask) -> None:
+def register(app: Flask, limiter=None) -> None:
     """Регистрирует /stream. Используем add_url_rule (а не @app.route в
     теле функции), чтобы stream остался обычной module-level функцией —
     так её может импортировать тест через `from web_dashboard import stream`
     и проверить inspect.getsource."""
     app.add_url_rule("/stream", endpoint="stream", view_func=stream)
+    if limiter is not None:
+        limiter.exempt(stream)

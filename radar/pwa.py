@@ -82,6 +82,7 @@ def register(app: Flask, limiter) -> None:
 
     @app.route("/api/push/key")
     @login_required
+    @limiter.limit("20 per minute")
     def push_public_key():
         try:
             return jsonify({"public_key": get_vapid_public_key()})

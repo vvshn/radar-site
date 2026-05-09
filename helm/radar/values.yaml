@@ -33,7 +33,16 @@ pump:
   name: "\u0426\u041d-1000-180-3"
 
 # ── Секреты ────────────────────────────────────────────────────────────────
-secretKey: ""       # ОБЯЗАТЕЛЬНО: secrets.token_hex(32)
+secretKey: ""       # ОБЯЗАТЕЛЬНО: secrets.token_hex(32) (если sealedSecret.enabled=false)
+
+# Sealed Secrets: секреты зашифрованы в Git, расшифровываются в кластере.
+# При enabled=true Helm НЕ создаёт Secret — он создаётся контроллером
+# Sealed Secrets из SealedSecret CRD (k8s/sealed-secrets/radar-secret-sealed.yaml).
+# См. scripts/seal-secrets.sh для генерации запечатанных секретов.
+sealedSecret:
+  enabled: false
+  # Имя SealedSecret-ресурса (должно совпадать с metadata.name в sealed YAML).
+  name: radar-secret
 
 # ── PostgreSQL ─────────────────────────────────────────────────────────────
 # Три варианта:
@@ -136,6 +145,7 @@ app:
   lockoutSeconds: 300
   sessionTimeout: 1800
   bcryptRounds: 12
+  rateLimitDefault: "60 per minute"
 
 # ── Deployment ─────────────────────────────────────────────────────────────
 strategy:
@@ -143,6 +153,18 @@ strategy:
   rollingUpdate:
     maxUnavailable: 0
     maxSurge: 1
+
+# Pod считается Ready, но Service направляет трафик только после
+# minReadySeconds + readinessProbe. Защита от ложного «ready».
+minReadySeconds: 30
+
+# Время на graceful shutdown: preStop (5с sleep для SSE drain) +
+# gunicorn graceful_timeout (30с). Итого 35с < 60с.
+terminationGracePeriodSeconds: 60
+
+# lifecycle.preStop: sleep перед SIGTERM. За время sleep под исключается
+# из Service endpoints, и in-flight SSE/HTTP запросы завершаются.
+preStopSleepSeconds: 5
 
 # ── Service ────────────────────────────────────────────────────────────────
 service:
@@ -245,12 +267,20 @@ podSecurityContext:
   runAsUser: 1000
   runAsGroup: 1000
   fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
 
 securityContext:
   allowPrivilegeEscalation: false
-  readOnlyRootFilesystem: false
+  readOnlyRootFilesystem: true
   capabilities:
     drop: [ALL]
+
+# ── Pod Security Standards ────────────────────────────────────────────────
+# tmpfs volumes для readOnlyRootFilesystem: контейнер пишет только в /tmp
+# (self-signed SSL certs, users.json при первом старте).
+podSecurityVolumes:
+  enabled: true
 
 # ── Extra env vars ─────────────────────────────────────────────────────────
 extraEnv: []
@@ -304,3 +334,50 @@ networkPolicy:
   #           cidr: 0.0.0.0/0
   #     ports:
   #       - port: 443
+
+# ── Monitoring ─────────────────────────────────────────────────────────────
+# Prometheus scrape + Grafana dashboard auto-import.
+monitoring:
+  # Добавляет prometheus.io/* annotations на pod — Prometheus autodiscovers /metrics.
+  prometheus:
+    enabled: true
+    scrape: "true"
+    path: "/metrics"
+    port: "5000"
+    interval: "30s"
+
+    alerting:
+      # Создать PrometheusRule CRD (требует Prometheus Operator).
+      enabled: true
+      labels:
+        release: prometheus
+
+  # Log aggregation — Loki + Promtail.
+  loki:
+    enabled: true
+    url: "http://loki-gateway/loki/api/v1/push"
+
+  # Promtail DaemonSet — собирает логи подов и шлёт в Loki.
+  # Требает установленный Loki в кластере (grafana/loki Helm chart).
+  promtail:
+    enabled: true
+    image:
+      repository: grafana/promtail
+      tag: "3.0.0"
+      pullPolicy: IfNotPresent
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 200m
+        memory: 128Mi
+
+  grafana:
+    dashboard:
+      # Создать ConfigMap с Grafana-дашбордом (label grafana_dashboard: "1").
+      # Требует grafana-sidecar (kiwigrid/k8s-sidecar) или dashboard provider.
+      enabled: true
+      annotations: {}
+    # Настройки для embedding Grafana-панелей в iframe дашборда radar.
+    allowEmbedding: true

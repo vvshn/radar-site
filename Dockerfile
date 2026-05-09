@@ -59,4 +59,4 @@ urllib.request.urlopen('https://localhost:5000/login', timeout=5, context=ctx)" 
 # Запуск через gunicorn (см. gunicorn.conf.py). Перед стартом инициализируем
 # users.json и self-signed SSL — это нужно при первом старте контейнера, а
 # дальше работа идёт через WSGI-сервер вместо встроенного Flask.
-CMD ["sh", "-c", "python -c 'from main import _ensure_users, _ensure_ssl; _ensure_users(); _ensure_ssl()' && SSL_CERTFILE=cert.pem SSL_KEYFILE=key.pem gunicorn -c gunicorn.conf.py radar.wsgi:app"]
+CMD ["sh", "-c", "python -c 'from main import _ensure_users, _ensure_ssl; _ensure_users(); _ensure_ssl()' && SSL_CERTFILE=${CERT_FILE:-/tmp/cert.pem} SSL_KEYFILE=${KEY_FILE:-/tmp/key.pem} gunicorn -c gunicorn.conf.py radar.wsgi:app"]

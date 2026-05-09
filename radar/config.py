@@ -47,10 +47,10 @@ def _clamp(name: str, value: int, lo: int, hi: int | None = None) -> int:
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # ── Пути к файлам ──────────────────────────────────────────────────────────
-USERS_FILE      = os.path.join(PROJECT_DIR, "users.json")
-SECRET_KEY_FILE = os.path.join(PROJECT_DIR, ".secret_key")
-CERT_FILE       = os.path.join(PROJECT_DIR, "cert.pem")
-KEY_FILE        = os.path.join(PROJECT_DIR, "key.pem")
+USERS_FILE      = os.getenv("USERS_FILE", os.path.join(PROJECT_DIR, "users.json"))
+SECRET_KEY_FILE = os.getenv("SECRET_KEY_FILE", os.path.join(PROJECT_DIR, ".secret_key"))
+CERT_FILE       = os.getenv("CERT_FILE", os.path.join(PROJECT_DIR, "cert.pem"))
+KEY_FILE        = os.getenv("KEY_FILE", os.path.join(PROJECT_DIR, "key.pem"))
 
 # ── LEGACY (SQLite fallback) ────────────────────────────────────────────────
 DB_FILE = os.getenv("MONITORING_DB", os.path.join(PROJECT_DIR, "monitoring.db"))
@@ -98,6 +98,14 @@ PUMP_NAME = os.getenv("PUMP_NAME", "ЦН-1000-180-3")
 # Пусто → in-memory (текущее поведение, без Redis).
 REDIS_URL = os.getenv("REDIS_URL", "")
 
+# ── Rate limiting ───────────────────────────────────────────────────────────
+# Storage URI для flask-limiter. Redis → rate limits разделяются между pod'ами.
+# Пусто → in-process memory:// (dev/test, не синхронизируется между подами).
+RATELIMIT_STORAGE_URI = os.getenv("RATELIMIT_STORAGE_URI", "") or REDIS_URL or ""
+
+# Глобальный дефолт (применяется ко всем эндпоинтам без явного @limiter.limit).
+RATELIMIT_DEFAULT = os.getenv("RATELIMIT_DEFAULT", "60 per minute")
+
 # ── Сеть ────────────────────────────────────────────────────────────────────
 TRUST_PROXY = os.getenv("TRUST_PROXY", "").lower() in ("1", "true", "yes")
 
@@ -105,3 +113,10 @@ TRUST_PROXY = os.getenv("TRUST_PROXY", "").lower() in ("1", "true", "yes")
 # json  → JSON (одна строка, для Loki/ELK/Grafana в K8s).
 # text  → человекочитаемый (по умолчанию, для dev / консоли).
 LOG_FORMAT = os.getenv("LOG_FORMAT", "text").lower()
+
+# ── Observability ────────────────────────────────────────────────────────────
+# Prometheus и Grafana URL для проксирования запросов из UI.
+# Пусто → секция мониторинга не отображается.
+PROMETHEUS_URL = os.getenv("PROMETHEUS_URL", "").rstrip("/")
+GRAFANA_URL = os.getenv("GRAFANA_URL", "").rstrip("/")
+GRAFANA_PUBLIC_URL = os.getenv("GRAFANA_PUBLIC_URL", "").rstrip("/") or GRAFANA_URL

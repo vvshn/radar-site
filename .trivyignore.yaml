@@ -1,0 +1,15 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# .trivyignore.yaml — список проигнорированных CVE при Trivy-сканировании.
+#
+# КАЖДЫЙ запись ДОЛЖНА содержать:
+#   - id: CVE identifier
+#   - until: дата истечения игнора (периодический ревью)
+#   - status: причина игнора
+#
+# Ревью: ежемесячно. Устаревшие записи удалять или продлевать.
+# ─────────────────────────────────────────────────────────────────────────────
+misconfigurations:
+  # USCs (Unspecified Security Checks) — известные false positives
+  # для slim-образов, где apt-lists удалены, но Trivy видит metadata.
+  - id: DS002
+    status: "not-applied — apt lists cleaned in Dockerfile (rm -rf /var/lib/apt/lists/*)"

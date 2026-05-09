@@ -275,3 +275,15 @@ false
 true
 {{- end -}}
 {{- end }}
+
+{{/*
+Name of the application Secret that holds env vars.
+When sealedSecret.enabled, the controller creates this Secret.
+*/}}
+{{- define "radar.appSecretName" -}}
+{{- if .Values.sealedSecret.enabled -}}
+{{- .Values.sealedSecret.name -}}
+{{- else -}}
+{{- printf "%s-secret" (include "radar.fullname" .) -}}
+{{- end -}}
+{{- end }}

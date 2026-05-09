@@ -16,4 +16,17 @@ data:
   LOCKOUT_SECONDS: {{ .Values.app.lockoutSeconds | quote }}
   SESSION_TIMEOUT: {{ .Values.app.sessionTimeout | quote }}
   BCRYPT_ROUNDS: {{ .Values.app.bcryptRounds | quote }}
+  RATELIMIT_STORAGE_URI: {{ include "radar.redisUrl" . | quote }}
+  USERS_FILE: "/tmp/users.json"
+  SECRET_KEY_FILE: "/tmp/.secret_key"
+  CERT_FILE: "/tmp/cert.pem"
+  KEY_FILE: "/tmp/key.pem"
+  TMPDIR: "/tmp"
   VAPID_SUBJECT: {{ .Values.app.vapid.subject | default "" | quote }}
+  {{- if .Values.monitoring.prometheus.enabled }}
+  PROMETHEUS_URL: {{ printf "http://%s-prometheus:9090" .Release.Name | quote }}
+  {{- end }}
+  {{- if .Values.monitoring.grafana.dashboard.enabled }}
+  GRAFANA_URL: {{ printf "http://%s-grafana:3000" .Release.Name | quote }}
+  GRAFANA_PUBLIC_URL: {{ printf "http://%s-grafana:3000" .Release.Name | quote }}
+  {{- end }}

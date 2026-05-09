@@ -31,6 +31,8 @@ from radar import health as _health
 from radar import security as _security
 from radar import sri as _sri
 from radar import sse as _sse
+from radar.metrics import setup_request_metrics as _setup_metrics
+from radar import observability as _observability
 
 # stream реэкспортируется для tests/test_web.py (inspect.getsource): тест
 # читает её через `from web_dashboard import stream`, поэтому имя должно
@@ -116,13 +118,16 @@ Compress(app)
 if cfg.TRUST_PROXY:
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
-# Rate limiting — защита API от перегрузки и злоупотреблений.
-# Дефолт 60/min на все эндпоинты; критичные маршруты ограничены строже.
+# Rate limiting — Redis-backed для production, memory:// для dev/test.
+# REDIS_URL / RATELIMIT_STORAGE_URI задают storage: при непустом значении
+# flask-limiter использует Redis → rate limits разделяются между pod'ами.
+# Graceful degradation: если REDIS_URL не задан → memory:// (per-process).
+_storage_uri = cfg.RATELIMIT_STORAGE_URI or "memory://"
 limiter = Limiter(
     get_remote_address,
     app=app,
-    default_limits=["60 per minute"],
-    storage_uri="memory://",
+    default_limits=[cfg.RATELIMIT_DEFAULT],
+    storage_uri=_storage_uri,
 )
 
 app.secret_key = _app_init.load_secret_key()
@@ -132,25 +137,24 @@ app.config.update(
     SESSION_COOKIE_SECURE=True,
     PERMANENT_SESSION_LIFETIME=timedelta(minutes=30),
     WTF_CSRF_TIME_LIMIT=3600,
-    # Верхняя граница тела запроса. Защита от raw-flood на /api/csp-report
-    # и прочих POST-роутах. CSP-violation reports — компактный JSON (<10 КБ),
-    # push-subscribe — ~500 Б. 1 МБ с запасом под все реальные сценарии;
-    # Flask вернёт 413 Request Entity Too Large без чтения всего тела.
     MAX_CONTENT_LENGTH=1 * 1024 * 1024,
 )
+
+_setup_metrics(app)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Регистрация роутных модулей
 # ─────────────────────────────────────────────────────────────────────────────
 _security.register(app)                         # заголовки + CSP
-_health.register(app)                           # /healthz, /readyz
+_health.register(app, limiter)                      # /healthz, /readyz, /metrics
 _sri.register(app)                              # Jinja global `sri()` для integrity=
 _csp.register(app, csrf, limiter)               # /api/csp-report
 _pwa.register(app, limiter)                     # /sw.js, /pwa/icon, /api/push/*
 _report.register(app, limiter)                  # /report
-_sse.register(app)                              # /stream
+_sse.register(app, limiter)                        # /stream
 _dashboard.register(app, limiter)                    # /, /api/*, /test_alert
 _routes_auth.register(app, limiter)             # /login, /logout, /change_password
+_observability.register(app, limiter)            # /api/prometheus/*, /api/observability/config
 _app_init.register_error_handlers(app)          # 403/404/429
 
 
