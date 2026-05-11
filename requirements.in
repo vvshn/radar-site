@@ -36,5 +36,7 @@ python-dotenv>=1.0,<2.0
 redis>=5.0,<6.0
 # Alembic — миграции схемы БД. Заменяет ручные CREATE TABLE / ALTER TABLE.
 alembic>=1.13,<2.0
+# greenlet — asyncio-бэкенд для SQLAlchemy (требуется в --require-hashes).
+greenlet>=3.0,<4.0
 # Prometheus — экспорт метрик через /metrics endpoint (счётчики, latency, gauges).
 prometheus_client>=0.20,<0.22

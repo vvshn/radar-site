@@ -21,8 +21,8 @@ import os
 # ── Сеть ─────────────────────────────────────────────────────────────────────
 bind = f"0.0.0.0:{os.getenv('PORT', '5000')}"
 
-certfile = os.getenv("SSL_CERTFILE")
-keyfile = os.getenv("SSL_KEYFILE")
+certfile = os.getenv("SSL_CERTFILE") or os.getenv("CERT_FILE")
+keyfile = os.getenv("SSL_KEYFILE") or os.getenv("KEY_FILE")
 
 # ── Воркеры ──────────────────────────────────────────────────────────────────
 workers = 1                    # SSE + in-memory state требуют одного процесса
