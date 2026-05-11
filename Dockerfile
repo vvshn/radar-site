@@ -47,14 +47,7 @@ EXPOSE 5000
 
 # users.json и SSL сертификаты создаются на entrypoint'е, а не на build-этапе,
 # чтобы не вшивать дефолтные пароли и приватные ключи в образ.
-HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
-  CMD python -c "\
-import urllib.request, ssl;\
-ctx = ssl.create_default_context();\
-ctx.check_hostname = False;\
-ctx.verify_mode = ssl.CERT_NONE;\
-urllib.request.urlopen('https://localhost:5000/login', timeout=5, context=ctx)" \
-  || exit 1
+HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 CMD ["python", "-c", "import urllib.request, ssl; ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE; urllib.request.urlopen('https://localhost:5000/login', timeout=5, context=ctx)"]
 
 # Запуск через gunicorn (см. gunicorn.conf.py). Перед стартом инициализируем
 # users.json и self-signed SSL — это нужно при первом старте контейнера, а
