@@ -27,6 +27,8 @@ services:
     # Порт 6379 НЕ публикуется наружу — только внутренняя docker-сеть.
     # Redis используется для: history ring buffer, alert counts, SSE Pub/Sub.
     # Без REDIS_URL приложение работает на in-memory структурах.
+    volumes:
+      - redis_data:/data
     restart: unless-stopped
     deploy:
       resources:
@@ -38,8 +40,19 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-    # AOF-персистентность: данные SSE/alert counts переживут рестарт контейнера.
-    command: redis-server --appendonly yes --maxmemory 64mb --maxmemory-policy allkeys-lru
+    # Персистентность: AOF (каждую секунду) + RDB-снепшоты.
+    # Данные (history, alert counts, SSE Pub/Sub state) переживут рестарт контейнера.
+    # AOF: appendfsync everysec — баланс между производительностью и надёжностью.
+    # RDB: снепшоты для быстрого восстановления при повреждении AOF.
+    command: >
+      redis-server
+      --appendonly yes
+      --appendfsync everysec
+      --save 900 1
+      --save 300 10
+      --save 60 10000
+      --maxmemory 64mb
+      --maxmemory-policy allkeys-lru
 
   radar:
     build: .
@@ -197,6 +210,7 @@ services:
 
 volumes:
   pg_data:
+  redis_data:
   prometheus_data:
   grafana_data:
   loki_data:

@@ -90,6 +90,16 @@ postgres:
 #   1) Bitnami-подчарт:        redis.enabled=true
 #   2) Внешний Redis:          redis.enabled=false, задать redisExternal.*
 #   3) Без пароля:             redis.enabled=false, redisExternal.password=""
+#
+# Персистентность (AOF + RDB):
+#   * AOF (appendonly yes, appendfsync everysec):
+#      _durability на уровне ~1 секунды. Восстанавливает практически все
+#       операции при crash контейнера/ноды.
+#   * RDB-снепшоты (save 900/300/60):
+#       компактные файлы для быстрого восстановления и резервного копирования.
+#       Дублируют AOF для подстраховки при повреждении AOF-файла.
+#   * PersistentVolume (PVC):
+#       данные переживают рестарт пода и перерасписание на другую ноду.
 redis:
   enabled: false
 
@@ -102,6 +112,9 @@ redis:
     persistence:
       enabled: true
       size: 2Gi
+      # storageClass: ""     # пусто → default StorageClass кластера
+      accessModes:
+        - ReadWriteOnce
     resources:
       requests:
         cpu: 50m
@@ -113,6 +126,11 @@ redis:
       - "--maxmemory 64mb"
       - "--maxmemory-policy allkeys-lru"
       - "--appendonly yes"
+      - "--appendfsync everysec"
+      # RDB-снепшоты: интервал секунды / мин. кол-во изменений
+      - "--save 900 1"       # 15 мин / 1 изменение
+      - "--save 300 10"      #  5 мин / 10 изменений
+      - "--save 60 10000"    #  1 мин / 10000 изменений
 
 # Подключение к внешнему Redis (при redis.enabled=false)
 redisExternal:
@@ -381,3 +399,63 @@ monitoring:
       annotations: {}
     # Настройки для embedding Grafana-панелей в iframe дашборда radar.
     allowEmbedding: true
+
+# ── DB Backup (CronJob) ──────────────────────────────────────────────────────
+# pg_dump → S3/MinIO с автоматической ротацией по дням.
+# Требует AWS CLI и pg_dump в образе backup.image.
+#
+# Пример запуска:
+#   helm install radar ./helm/radar \
+#     --set backup.enabled=true \
+#     --set backup.s3.endpoint=http://minio:9000 \
+#     --set backup.s3.bucket=radar-backups \
+#     --set backup.s3.credentials.accessKeyId=MINIO_ACCESS_KEY \
+#     --set backup.s3.credentials.secretAccessKey=MINIO_SECRET_KEY
+backup:
+  enabled: false
+
+  # Cron-расписание (по умолчанию — ежедневно в 02:00 MSK = 23:00 UTC).
+  schedule: "0 23 * * *"
+
+  # Образ с pg_dump + aws-cli + встроенным скриптом бэкапа.
+  # Собирается из Dockerfile.backup:
+  #   docker build -f Dockerfile.backup -t radar-backup:latest .
+  image:
+    repository: radar-backup
+    tag: "latest"
+    pullPolicy: IfNotPresent
+
+  # Альтернатива: смонтировать скрипт через ConfigMap вместо встроенного в образ.
+  useConfigMapScript: false
+  scriptOverride: ""
+
+  # S3/MinIO для хранения бэкапов.
+  s3:
+    endpoint: ""                    # ОБЯЗАТЕЛЬНО: http://minio:9000
+    bucket: ""                      # ОБЯЗАТЕЛЬНО: radar-backups
+    region: "us-east-1"
+    prefix: "db"                    # Префикс ключа: db/YYYYMMDD/radar_YYYYMMDD_HHMMSS.sql.gz
+
+    # Учётные данные (передаются через --set или sealed-secrets).
+    # Если existingSecret задан, Secret НЕ создаётся.
+    credentials:
+      accessKeyId: ""
+      secretAccessKey: ""
+    existingSecret: ""              # Имя существующего Secret с ключами aws-access-key-id, aws-secret-access-key
+
+  # Ротация: хранить N дней бэкапов.
+  retentionDays: 30
+
+  # Лимиты CronJob.
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  activeDeadlineSeconds: 600        # Таймаут одного Job (10 минут)
+
+  # Ресурсы контейнера бэкапа.
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi

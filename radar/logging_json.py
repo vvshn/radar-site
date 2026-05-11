@@ -22,7 +22,6 @@ radar/logging_json.py — JSON-форматтер для structured logging (Lok
 import json
 import logging
 import os
-import time
 from datetime import datetime, timezone
 
 

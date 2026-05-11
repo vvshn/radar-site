@@ -1,0 +1,11 @@
+FROM postgres:16-alpine
+
+RUN apk add --no-cache \
+    aws-cli \
+    bash \
+    grep
+
+COPY scripts/backup-pg.sh /usr/local/bin/backup-pg.sh
+RUN chmod +x /usr/local/bin/backup-pg.sh
+
+ENTRYPOINT ["/usr/local/bin/backup-pg.sh"]

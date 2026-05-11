@@ -1,0 +1,106 @@
+{{/*
+  DB Backup CronJob: pg_dump → S3/MinIO с ротацией.
+  Включается через backup.enabled=true.
+
+  Образ: Dockerfile.backup (postgres:16-alpine + aws-cli + скрипт).
+  Скрипт также доступен через ConfigMap как fallback.
+*/}}
+{{- if .Values.backup.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "radar.fullname" . }}-backup
+  labels:
+    {{- include "radar.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backup
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: {{ .Values.backup.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ .Values.backup.failedJobsHistoryLimit }}
+  startingDeadlineSeconds: 200
+  jobTemplate:
+    spec:
+      backoffLimit: 3
+      activeDeadlineSeconds: {{ .Values.backup.activeDeadlineSeconds }}
+      template:
+        metadata:
+          labels:
+            {{- include "radar.labels" . | nindent 12 }}
+            app.kubernetes.io/component: backup
+          annotations:
+            checksum/backup-configmap: {{ include (print $.Template.BasePath "/backup-configmap.yaml") . | sha256sum }}
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          serviceAccountName: {{ include "radar.serviceAccountName" . }}
+          containers:
+            - name: backup
+              image: "{{ .Values.backup.image.repository }}:{{ .Values.backup.image.tag }}"
+              imagePullPolicy: {{ .Values.backup.image.pullPolicy }}
+              command:
+                - /usr/local/bin/backup-pg.sh
+              env:
+                - name: PGHOST
+                  value: {{ include "radar.postgresHost" . | quote }}
+                - name: PGPORT
+                  value: {{ include "radar.postgresPort" . | quote }}
+                - name: PGDATABASE
+                  value: {{ include "radar.postgresDatabase" . | quote }}
+                - name: PGUSER
+                  value: {{ include "radar.postgresUsername" . | quote }}
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "radar.postgresSecretName" . }}
+                      key: {{ include "radar.postgresSecretKey" . }}
+                - name: S3_ENDPOINT
+                  value: {{ .Values.backup.s3.endpoint | quote }}
+                - name: S3_BUCKET
+                  value: {{ .Values.backup.s3.bucket | quote }}
+                - name: S3_REGION
+                  value: {{ .Values.backup.s3.region | quote }}
+                {{- if not .Values.backup.s3.existingSecret }}
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "radar.fullname" . }}-backup-s3
+                      key: aws-access-key-id
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "radar.fullname" . }}-backup-s3
+                      key: aws-secret-access-key
+                {{- else }}
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.backup.s3.existingSecret }}
+                      key: aws-access-key-id
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.backup.s3.existingSecret }}
+                      key: aws-secret-access-key
+                {{- end }}
+                - name: BACKUP_RETENTION
+                  value: {{ .Values.backup.retentionDays | quote }}
+                - name: BACKUP_PREFIX
+                  value: {{ .Values.backup.s3.prefix | quote }}
+              resources:
+                {{- toYaml .Values.backup.resources | nindent 16 }}
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir:
+                medium: Memory
+                sizeLimit: 256Mi
+{{- end }}

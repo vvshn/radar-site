@@ -1,0 +1,17 @@
+{{/*
+  ConfigMap с bash-скриптом бэкапа БД.
+  Опционально — используется если backup.useConfigMapScript=true.
+  При использовании Dockerfile.backup (по умолчанию) скрипт уже в образе.
+*/}}
+{{- if and .Values.backup.enabled .Values.backup.useConfigMapScript }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "radar.fullname" . }}-backup-script
+  labels:
+    {{- include "radar.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backup
+data:
+  backup-pg.sh: |
+{{ .Values.backup.scriptOverride | default "" | indent 4 }}
+{{- end }}
