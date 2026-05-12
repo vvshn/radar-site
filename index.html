@@ -1,0 +1,1493 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>РАДАР — Предиктивный мониторинг промышленного оборудования</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@300;400;500&display=swap');
+@import url('https://cdn.jsdelivr.net/gh/devicons/devicon@latest/devicon.min.css');
+
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+:root {
+  --bg: #09090b;
+  --surface: rgba(24,24,27,.6);
+  --surface-solid: #18181b;
+  --surface-2: rgba(39,39,42,.5);
+  --surface-hover: rgba(39,39,42,.7);
+  --border: rgba(63,63,70,.4);
+  --border-h: rgba(82,82,91,.5);
+  --text: #fafafa;
+  --text-2: #a1a1aa;
+  --text-3: #71717a;
+  --text-4: #52525b;
+  --green: #4ade80;
+  --yellow: #fbbf24;
+  --orange: #fb923c;
+  --red: #f87171;
+  --blue: #60a5fa;
+  --purple: #a78bfa;
+  --cyan: #67e8f9;
+  --mono: 'JetBrains Mono', monospace;
+  --sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --radius-lg: 16px;
+  --radius: 14px;
+  --radius-sm: 8px;
+  --radius-xs: 6px;
+}
+
+html { scroll-behavior: smooth; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.025;
+  pointer-events: none;
+  z-index: 9999;
+}
+
+/* ─── Navigation ─── */
+nav {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  z-index: 1000;
+  height: 52px;
+  padding: 0 24px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  backdrop-filter: blur(20px) saturate(180%);
+  background: rgba(9,9,11,.82);
+  border-bottom: 1px solid var(--border);
+}
+
+.nav-logo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: var(--text);
+}
+
+.nav-logo-mark {
+  width: 28px; height: 28px;
+  border-radius: 7px;
+  background: var(--text);
+  display: flex; align-items: center; justify-content: center;
+  padding: 5px;
+}
+.nav-logo-mark svg {
+  width: 100%; height: 100%;
+  stroke: var(--bg);
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+.nav-logo-text {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .5px;
+}
+
+.nav-logo-dot {
+  width: 6px; height: 6px;
+  background: var(--green);
+  border-radius: 50%;
+  animation: pulse 2s infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .4; }
+}
+
+.nav-links { display: flex; gap: 24px; list-style: none; }
+.nav-links a {
+  color: var(--text-3);
+  text-decoration: none;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: .3px;
+  transition: color .2s;
+}
+.nav-links a:hover { color: var(--text); }
+
+/* ─── Sections ─── */
+section {
+  min-height: 100vh;
+  padding: 100px 24px 64px;
+  position: relative;
+}
+
+.container { max-width: 1120px; margin: 0 auto; }
+
+.section-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--cyan);
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.section-label::before {
+  content: '';
+  width: 20px; height: 1.5px;
+  background: var(--cyan);
+  border-radius: 1px;
+}
+
+.section-title {
+  font-size: clamp(28px, 4vw, 40px);
+  font-weight: 700;
+  letter-spacing: -.02em;
+  line-height: 1.15;
+  margin-bottom: 16px;
+}
+
+.section-desc {
+  color: var(--text-2);
+  font-size: 14px;
+  max-width: 520px;
+  margin-bottom: 48px;
+  line-height: 1.65;
+}
+
+.reveal {
+  opacity: 0;
+  transform: translateY(24px);
+  transition: opacity .6s ease, transform .6s ease;
+}
+.reveal.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* ═══════════════════════════════════════
+   HERO
+   ═══════════════════════════════════════ */
+#hero {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  position: relative;
+  overflow: hidden;
+}
+
+.hero-grid {
+  position: absolute; inset: 0;
+  background-image:
+    linear-gradient(rgba(103,232,249,.02) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(103,232,249,.02) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse at center, black 20%, transparent 65%);
+}
+
+.radar-container {
+  position: absolute;
+  width: 520px; height: 520px;
+  right: -60px; top: 50%;
+  transform: translateY(-50%);
+  opacity: .08;
+}
+.radar-ring {
+  position: absolute; border-radius: 50%;
+  border: 1px solid var(--cyan);
+  top: 50%; left: 50%; transform: translate(-50%, -50%);
+}
+.radar-ring:nth-child(1) { width: 130px; height: 130px; }
+.radar-ring:nth-child(2) { width: 260px; height: 260px; }
+.radar-ring:nth-child(3) { width: 390px; height: 390px; }
+.radar-ring:nth-child(4) { width: 520px; height: 520px; }
+.radar-sweep {
+  position: absolute; top: 50%; left: 50%;
+  width: 260px; height: 260px;
+  transform-origin: 0 0;
+  animation: sweep 4s linear infinite;
+  background: conic-gradient(from 0deg, transparent 0deg, var(--cyan) 30deg, transparent 60deg);
+  border-radius: 0 260px 0 0;
+}
+@keyframes sweep { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+.hero-content { position: relative; z-index: 2; max-width: 640px; }
+
+.hero-tag {
+  display: inline-flex;
+  align-items: center; gap: 6px;
+  background: rgba(103,232,249,.08);
+  border: 1px solid rgba(103,232,249,.15);
+  padding: 5px 14px;
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 1px;
+  color: var(--cyan);
+  text-transform: uppercase;
+  margin-bottom: 28px;
+}
+
+.hero-title {
+  font-size: clamp(52px, 8vw, 96px);
+  font-weight: 700;
+  letter-spacing: -.03em;
+  line-height: .9;
+  margin-bottom: 20px;
+}
+.hero-title span {
+  display: block;
+  font-size: clamp(16px, 2.5vw, 22px);
+  color: var(--text-2);
+  font-weight: 400;
+  letter-spacing: 0;
+  margin-top: 14px;
+  line-height: 1.4;
+}
+
+.hero-subtitle {
+  font-size: 15px;
+  color: var(--text-2);
+  margin-bottom: 36px;
+  max-width: 460px;
+  line-height: 1.7;
+}
+
+.hero-equipment {
+  display: inline-flex;
+  align-items: center; gap: 10px;
+  background: var(--surface);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  padding: 10px 18px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  color: var(--text-2);
+}
+.hero-equipment strong { color: var(--text); font-weight: 600; }
+
+.hero-stats {
+  display: flex;
+  gap: 36px;
+  margin-top: 44px;
+  padding-top: 32px;
+  border-top: 1px solid var(--border);
+}
+.hero-stat-value {
+  font-family: var(--mono);
+  font-size: 32px;
+  font-weight: 500;
+  color: var(--cyan);
+  letter-spacing: -1px;
+}
+.hero-stat-label {
+  font-size: 11px;
+  color: var(--text-3);
+  font-weight: 500;
+  margin-top: 4px;
+}
+
+/* ═══════════════════════════════════════
+   PROBLEM
+   ═══════════════════════════════════════ */
+.problem-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+.problem-card {
+  background: var(--surface);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 28px 24px;
+  transition: border-color .25s, transform .25s;
+}
+.problem-card:hover {
+  border-color: var(--border-h);
+  transform: translateY(-2px);
+}
+.problem-icon {
+  width: 40px; height: 40px;
+  border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 18px;
+  margin-bottom: 18px;
+  background: rgba(248,113,113,.1);
+  border: 1px solid rgba(248,113,113,.15);
+}
+.problem-card h3 {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.problem-card p { color: var(--text-2); font-size: 13px; line-height: 1.6; }
+
+/* ═══════════════════════════════════════
+   HOW IT WORKS
+   ═══════════════════════════════════════ */
+.pipeline {
+  display: flex;
+  align-items: center;
+  padding: 32px 0;
+  overflow-x: auto;
+}
+.pipeline-step {
+  flex: 1;
+  min-width: 160px;
+  text-align: center;
+}
+.pipeline-step-icon {
+  width: 64px; height: 64px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  backdrop-filter: blur(12px);
+  display: flex; align-items: center; justify-content: center;
+  margin: 0 auto 16px;
+  font-size: 24px;
+  transition: border-color .25s;
+}
+.pipeline-step:hover .pipeline-step-icon { border-color: var(--border-h); }
+.pipeline-step h4 {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.pipeline-step p {
+  font-size: 11px;
+  color: var(--text-3);
+  padding: 0 8px;
+  line-height: 1.5;
+}
+.pipeline-arrow {
+  width: 48px;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
+
+/* ═══════════════════════════════════════
+   FEATURES
+   ═══════════════════════════════════════ */
+.features-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+.feature-card {
+  background: var(--surface);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 24px 20px;
+  transition: border-color .25s, background .25s;
+  position: relative;
+}
+.feature-card:hover {
+  border-color: var(--border-h);
+  background: var(--surface-hover);
+}
+.feature-num {
+  font-family: var(--mono);
+  font-size: 40px;
+  font-weight: 300;
+  color: var(--text-4);
+  position: absolute;
+  top: 16px; right: 18px;
+  line-height: 1;
+}
+.feature-card h3 {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.feature-card p {
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.feature-tag {
+  display: inline-block;
+  margin-top: 12px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .5px;
+  text-transform: uppercase;
+  padding: 3px 10px;
+  border-radius: var(--radius-xs);
+  background: rgba(103,232,249,.08);
+  color: var(--cyan);
+  border: 1px solid rgba(103,232,249,.12);
+}
+
+/* ═══════════════════════════════════════
+   HEALTH DEMO
+   ═══════════════════════════════════════ */
+.health-display {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 64px;
+  padding: 48px 0;
+  flex-wrap: wrap;
+}
+.health-gauge {
+  position: relative;
+  width: 240px; height: 240px;
+  background: var(--surface);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+}
+.health-gauge svg {
+  position: absolute;
+  transform: rotate(-90deg);
+}
+.health-gauge-bg { fill: none; stroke: var(--border); stroke-width: 6; }
+.health-gauge-fill {
+  fill: none;
+  stroke: var(--green);
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-dasharray: 691;
+  stroke-dashoffset: 691;
+  transition: stroke-dashoffset 2s ease, stroke .5s;
+}
+.health-gauge-value {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.health-gauge-value .number {
+  font-family: var(--mono);
+  font-size: 48px;
+  font-weight: 500;
+  color: var(--text);
+  line-height: 1;
+}
+.health-gauge-value .unit {
+  font-size: 10px;
+  color: var(--text-3);
+  font-weight: 500;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  margin-top: 4px;
+}
+
+.health-info { max-width: 380px; }
+.health-info h3 { font-size: 18px; font-weight: 600; margin-bottom: 12px; }
+.health-info p { color: var(--text-2); font-size: 13px; margin-bottom: 20px; }
+
+.alert-levels { display: flex; flex-direction: column; gap: 8px; }
+.alert-level {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 14px;
+  background: var(--surface);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+}
+.alert-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.alert-level span { color: var(--text-2); }
+.alert-level strong { color: var(--text); margin-left: auto; font-weight: 600; font-family: var(--mono); font-size: 12px; }
+
+/* ═══════════════════════════════════════
+   SENSORS
+   ═══════════════════════════════════════ */
+.sensors-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 12px;
+}
+.sensor-card {
+  background: var(--surface);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px 16px;
+  text-align: center;
+  transition: border-color .25s;
+}
+.sensor-card:hover { border-color: var(--border-h); }
+.sensor-icon { margin-bottom: 12px; display: flex; align-items: center; justify-content: center; height: 28px; }
+.sensor-card h4 {
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+.sensor-range {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--cyan);
+  background: rgba(103,232,249,.08);
+  padding: 3px 10px;
+  border-radius: var(--radius-xs);
+  display: inline-block;
+}
+.sensor-unit {
+  font-size: 10px;
+  color: var(--text-3);
+  margin-top: 6px;
+  font-family: var(--mono);
+}
+
+/* ═══════════════════════════════════════
+   ADVANTAGES
+   ═══════════════════════════════════════ */
+.adv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+.adv-card {
+  display: flex; gap: 16px;
+  padding: 22px;
+  background: var(--surface);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  transition: border-color .25s;
+  align-items: flex-start;
+}
+.adv-card:hover { border-color: var(--border-h); }
+.adv-icon {
+  width: 40px; height: 40px;
+  border-radius: 10px;
+  background: rgba(103,232,249,.08);
+  border: 1px solid rgba(103,232,249,.12);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 18px;
+  flex-shrink: 0;
+}
+.adv-card h3 { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.adv-card p { color: var(--text-2); font-size: 12px; line-height: 1.55; }
+
+/* ═══════════════════════════════════════
+   SCENARIOS
+   ═══════════════════════════════════════ */
+.scenarios-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+.scenario-card {
+  background: var(--surface);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 24px 20px;
+  transition: border-color .25s, transform .25s;
+}
+.scenario-card:hover { border-color: var(--border-h); transform: translateY(-2px); }
+.scenario-header {
+  display: flex; align-items: center; gap: 12px;
+  margin-bottom: 16px;
+}
+.scenario-icon {
+  width: 36px; height: 36px;
+  border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 16px;
+  flex-shrink: 0;
+}
+.scenario-card h3 { font-size: 14px; font-weight: 600; }
+.scenario-symptoms { list-style: none; margin-bottom: 14px; }
+.scenario-symptoms li {
+  font-size: 12px; color: var(--text-2);
+  padding: 5px 0;
+  display: flex; align-items: center; gap: 8px;
+}
+.scenario-symptoms li::before {
+  content: '';
+  width: 4px; height: 4px;
+  border-radius: 50%;
+  background: var(--text-4);
+  flex-shrink: 0;
+}
+.scenario-result {
+  font-size: 12px;
+  padding: 10px 12px;
+  background: rgba(103,232,249,.05);
+  border-left: 2px solid var(--cyan);
+  border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+  color: var(--text-2);
+  line-height: 1.55;
+}
+
+/* ═══════════════════════════════════════
+   ECONOMICS
+   ═══════════════════════════════════════ */
+.economics-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 32px;
+}
+.econ-card {
+  background: var(--surface);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 28px 24px;
+}
+.econ-card.highlight {
+  border-color: rgba(103,232,249,.2);
+  background: linear-gradient(135deg, var(--surface) 0%, rgba(103,232,249,.04) 100%);
+}
+.econ-card h3 {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .5px;
+  text-transform: uppercase;
+  margin-bottom: 18px;
+  color: var(--text-3);
+}
+.econ-card.highlight h3 { color: var(--cyan); }
+.econ-row {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(63,63,70,.25);
+  font-size: 13px;
+  color: var(--text-2);
+}
+.econ-row:last-child { border-bottom: none; }
+.econ-row .value {
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 500;
+}
+.econ-row .value.negative { color: var(--red); }
+.econ-row .value.positive { color: var(--green); }
+.econ-total { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.econ-total .value { font-size: 18px !important; }
+
+.roi-banner {
+  background: var(--surface);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(103,232,249,.2);
+  border-radius: var(--radius);
+  padding: 24px 28px;
+  display: flex; align-items: center; gap: 20px;
+}
+.roi-banner-icon { font-size: 28px; flex-shrink: 0; }
+.roi-banner h3 { font-size: 15px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
+.roi-banner p { font-size: 13px; color: var(--text-2); }
+
+/* ═══════════════════════════════════════
+   ARCHITECTURE
+   ═══════════════════════════════════════ */
+.arch-diagram {
+  background: var(--surface);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 48px 32px;
+  position: relative;
+  overflow: hidden;
+}
+.arch-diagram::before {
+  content: '';
+  position: absolute; inset: 0;
+  background-image:
+    linear-gradient(rgba(103,232,249,.015) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(103,232,249,.015) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+.arch-layers { display: flex; flex-direction: column; gap: 20px; position: relative; }
+.arch-layer { display: flex; align-items: center; gap: 14px; }
+.arch-layer-label {
+  width: 120px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--text-4);
+  text-align: right;
+  flex-shrink: 0;
+}
+.arch-layer-nodes { display: flex; gap: 8px; flex-wrap: wrap; }
+.arch-node {
+  padding: 8px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+  background: rgba(9,9,11,.5);
+  white-space: nowrap;
+  transition: border-color .2s, color .2s;
+}
+.arch-node:hover { border-color: var(--cyan); color: var(--cyan); }
+.arch-node.primary {
+  border-color: rgba(103,232,249,.2);
+  background: rgba(103,232,249,.05);
+  color: var(--cyan);
+}
+.arch-connector {
+  width: 1.5px; height: 20px;
+  background: var(--border);
+  margin-left: 128px;
+  position: relative;
+}
+.arch-connector::after {
+  content: '';
+  position: absolute;
+  bottom: -2px; left: -2.5px;
+  width: 5px; height: 5px;
+  border-right: 1.5px solid var(--border);
+  border-bottom: 1.5px solid var(--border);
+  transform: rotate(45deg);
+}
+
+/* ═══════════════════════════════════════
+   TECH STACK
+   ═══════════════════════════════════════ */
+.tech-categories {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+.tech-category {
+  background: var(--surface);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 24px 20px;
+}
+.tech-category h3 {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .5px;
+  text-transform: uppercase;
+  margin-bottom: 16px;
+  color: var(--cyan);
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.tech-list { list-style: none; }
+.tech-list li {
+  padding: 6px 0;
+  font-size: 13px;
+  color: var(--text-2);
+  display: flex; align-items: center; gap: 10px;
+}
+.tech-list li i {
+  font-size: 16px;
+  width: 20px;
+  text-align: center;
+  flex-shrink: 0;
+  opacity: .7;
+}
+.tech-list li .dot {
+  width: 4px; height: 4px;
+  border-radius: 50%;
+  background: var(--text-4);
+  flex-shrink: 0;
+  margin: 0 8px;
+}
+
+/* ═══════════════════════════════════════
+   CTA / FOOTER
+   ═══════════════════════════════════════ */
+#cta {
+  min-height: 70vh;
+  display: flex; align-items: center; justify-content: center;
+  position: relative;
+}
+.cta-inner {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 48px;
+  align-items: center;
+  max-width: 1000px;
+}
+.cta-text { }
+.cta-title {
+  font-size: clamp(24px, 3.5vw, 36px);
+  font-weight: 700;
+  letter-spacing: -.02em;
+  margin-bottom: 14px;
+  text-align: left;
+}
+.cta-desc {
+  color: var(--text-2);
+  font-size: 14px;
+  max-width: 420px;
+  margin-bottom: 24px;
+  line-height: 1.65;
+  text-align: left;
+}
+
+.cta-logos {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 28px;
+  flex-wrap: wrap;
+}
+.cta-logo-item {
+  width: 36px; height: 36px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 20px;
+  color: var(--text-2);
+  transition: border-color .2s, transform .2s;
+}
+.cta-logo-item:hover { border-color: var(--border-h); transform: translateY(-1px); }
+.cta-logo-item i { font-size: 18px; }
+
+.cta-actions {
+  display: flex; gap: 12px; align-items: center;
+  flex-wrap: wrap;
+}
+.cta-btn {
+  display: inline-flex;
+  align-items: center; gap: 8px;
+  padding: 11px 24px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  border: none; cursor: pointer;
+  border-radius: var(--radius-sm);
+  transition: opacity .2s, transform .2s;
+}
+.cta-btn:hover { opacity: .85; transform: translateY(-1px); }
+.cta-btn-secondary {
+  display: inline-flex;
+  align-items: center; gap: 8px;
+  padding: 11px 24px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  transition: border-color .2s, transform .2s;
+}
+.cta-btn-secondary:hover { border-color: var(--border-h); transform: translateY(-1px); }
+
+/* Terminal */
+.terminal {
+  background: rgba(9,9,11,.9);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  box-shadow: 0 8px 32px rgba(0,0,0,.4);
+}
+.terminal-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 16px;
+  background: rgba(24,24,27,.8);
+  border-bottom: 1px solid var(--border);
+}
+.terminal-dot {
+  width: 10px; height: 10px;
+  border-radius: 50%;
+}
+.terminal-dot.r { background: #f87171; }
+.terminal-dot.y { background: #fbbf24; }
+.terminal-dot.g { background: #4ade80; }
+.terminal-title {
+  font-size: 11px;
+  color: var(--text-4);
+  margin-left: 8px;
+  font-family: var(--mono);
+}
+.terminal-body {
+  padding: 20px;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.8;
+  overflow-x: auto;
+}
+.terminal-body .prompt {
+  color: var(--cyan);
+  user-select: none;
+}
+.terminal-body .cmd {
+  color: var(--text);
+}
+.terminal-body .output {
+  color: var(--text-3);
+}
+.terminal-body .check {
+  color: var(--green);
+}
+.terminal-body .warn {
+  color: var(--yellow);
+}
+.terminal-body .highlight {
+  color: var(--cyan);
+  font-weight: 500;
+}
+.terminal-body .flag {
+  color: var(--blue);
+}
+.terminal-body .cursor {
+  display: inline-block;
+  width: 7px; height: 15px;
+  background: var(--text-2);
+  animation: blink 1s step-end infinite;
+  vertical-align: middle;
+  margin-left: 2px;
+}
+@keyframes blink {
+  50% { opacity: 0; }
+}
+
+/* Tech logos strip */
+.tech-logos-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  flex-wrap: wrap;
+  padding: 40px 0 0;
+}
+.tech-logo-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+  transition: border-color .2s, color .2s;
+}
+.tech-logo-pill:hover { border-color: var(--border-h); color: var(--text); }
+.tech-logo-pill i { font-size: 16px; }
+.tech-logo-pill .devicon-docker-plain { color: #2496ed; }
+.tech-logo-pill .devicon-kubernetes-plain { color: #326ce5; }
+.tech-logo-pill .devicon-python-plain { color: #ffd43b; }
+.tech-logo-pill .devicon-postgresql-plain { color: #336791; }
+.tech-logo-pill .devicon-redis-plain { color: #dc382d; }
+.tech-logo-pill .devicon-grafana-plain { color: #f46800; }
+.tech-logo-pill .devicon-prometheus-plain { color: #e6522c; }
+.tech-logo-pill .devicon-linux-plain { color: #fcc624; }
+
+footer {
+  padding: 20px 24px;
+  border-top: 1px solid var(--border);
+  display: flex; justify-content: space-between; align-items: center;
+  font-size: 11px;
+  color: var(--text-4);
+}
+
+/* ═══════════════════════════════════════
+   RESPONSIVE
+   ═══════════════════════════════════════ */
+@media (max-width: 1024px) {
+  .problem-grid, .features-grid, .scenarios-grid { grid-template-columns: repeat(2, 1fr); }
+  .sensors-grid { grid-template-columns: repeat(3, 1fr); }
+  .tech-categories { grid-template-columns: repeat(2, 1fr); }
+  .radar-container { display: none; }
+}
+@media (max-width: 768px) {
+  section { padding: 80px 16px 48px; }
+  nav { padding: 0 16px; }
+  .nav-links { display: none; }
+  .problem-grid, .features-grid, .adv-grid, .scenarios-grid, .economics-grid { grid-template-columns: 1fr; }
+  .sensors-grid { grid-template-columns: repeat(2, 1fr); }
+  .tech-categories { grid-template-columns: 1fr; }
+  .hero-stats { flex-direction: column; gap: 16px; }
+  .health-display { gap: 32px; }
+  .cta-inner { grid-template-columns: 1fr; gap: 32px; }
+  .cta-title, .cta-desc { text-align: center; }
+  .cta-logos { justify-content: center; }
+  .cta-actions { justify-content: center; }
+  .pipeline { flex-direction: column; }
+  .pipeline-arrow { transform: rotate(90deg); width: auto; padding: 4px 0; }
+  .arch-layer { flex-direction: column; align-items: flex-start; }
+  .arch-layer-label { text-align: left; width: auto; }
+  .arch-connector { margin-left: 0; }
+  .hero-content { text-align: center; }
+  .hero-subtitle { margin: 0 auto 32px; }
+  .hero-tag { margin: 0 auto 20px; }
+  footer { flex-direction: column; gap: 6px; text-align: center; }
+}
+@media (max-width: 480px) {
+  .sensors-grid { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+
+<nav>
+  <a href="#hero" class="nav-logo">
+    <div class="nav-logo-mark"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M12 2a10 10 0 0 1 10 10"/><path d="M12 6a6 6 0 0 1 6 6"/></svg></div>
+    <span class="nav-logo-text">РАДАР</span>
+    <span class="nav-logo-dot"></span>
+  </a>
+  <ul class="nav-links">
+    <li><a href="#problem">Проблема</a></li>
+    <li><a href="#how">Принцип работы</a></li>
+    <li><a href="#features">Возможности</a></li>
+    <li><a href="#scenarios">Сценарии</a></li>
+    <li><a href="#advantages">Преимущества</a></li>
+    <li><a href="#economics">Экономика</a></li>
+    <li><a href="#architecture">Архитектура</a></li>
+  </ul>
+</nav>
+
+<section id="hero">
+  <div class="hero-grid"></div>
+  <div class="radar-container">
+    <div class="radar-ring"></div>
+    <div class="radar-ring"></div>
+    <div class="radar-ring"></div>
+    <div class="radar-ring"></div>
+    <div class="radar-sweep"></div>
+  </div>
+  <div class="hero-content">
+    <div class="hero-tag">предиктивный мониторинг</div>
+    <h1 class="hero-title">
+      РАДАР
+      <span>Умный мониторинг промышленного<br>оборудования под управлением АСУ ТП</span>
+    </h1>
+    <p class="hero-subtitle">
+      Обнаружение неполадок и прогнозирование отказов оборудования до того, как они приведут к аварии и остановке производства.
+    </p>
+    <div class="hero-equipment">
+      <strong>Совместимость с любым оборудованием</strong>
+      <span>&mdash; OPC UA / Modbus TCP / MQTT</span>
+    </div>
+    <div class="hero-stats">
+      <div>
+        <div class="hero-stat-value" data-counter="5">0</div>
+        <div class="hero-stat-label">Параметров</div>
+      </div>
+      <div>
+        <div class="hero-stat-value" data-counter="2">0</div>
+        <div class="hero-stat-label">Алгоритма</div>
+      </div>
+      <div>
+        <div class="hero-stat-value" data-counter="4">0</div>
+        <div class="hero-stat-label">Уровня тревоги</div>
+      </div>
+      <div>
+        <div class="hero-stat-value" data-counter="24">0</div>
+        <div class="hero-stat-label">/ 7 Мониторинг</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="problem">
+  <div class="container">
+    <div class="section-label reveal">Проблема</div>
+    <h2 class="section-title reveal">Отказ оборудования = остановка производства</h2>
+    <p class="section-desc reveal">
+      Внезапная поломка насоса или двигателя приводит к цепочке отказов: остановка производства, аварийный ремонт, миллионные убытки.
+    </p>
+    <div class="problem-grid">
+      <div class="problem-card reveal">
+        <div class="problem-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--red)"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg></div>
+        <h3>Остановка производства</h3>
+        <p>При отказе ключевого оборудования останавливается весь технологический процесс — теряются часы и деньги</p>
+      </div>
+      <div class="problem-card reveal">
+        <div class="problem-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--red)"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg></div>
+        <h3>Аварийный ремонт</h3>
+        <p>Стоимость срочного ремонта в 5–10 раз превышает плановое обслуживание. Необходимость редких запчастей усугубляет ситуацию</p>
+      </div>
+      <div class="problem-card reveal">
+        <div class="problem-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--red)"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
+        <h3>Принцип «сломалось — чиним»</h3>
+        <p>Традиционный подход фиксирует аварию постфактум. Нет прогнозирования — нет времени на подготовку к ремонту</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="how">
+  <div class="container">
+    <div class="section-label reveal">Принцип работы</div>
+    <h2 class="section-title reveal">От датчика до уведомления</h2>
+    <p class="section-desc reveal">Пять этапов: от сбора данных до оповещения оператора.</p>
+    <div class="pipeline reveal">
+      <div class="pipeline-step">
+        <div class="pipeline-step-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--cyan)"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg></div>
+        <h4>Сбор данных</h4>
+        <p>Показатели с датчиков через АСУ ТП в реальном времени</p>
+      </div>
+      <div class="pipeline-arrow"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--text-4)"><path d="M5 12h14M12 5l7 7-7 7"/></svg></div>
+      <div class="pipeline-step">
+        <div class="pipeline-step-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--cyan)"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg></div>
+        <h4>Поиск отклонений</h4>
+        <p>Статистика + машинное обучение находят аномалии</p>
+      </div>
+      <div class="pipeline-arrow"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--text-4)"><path d="M5 12h14M12 5l7 7-7 7"/></svg></div>
+      <div class="pipeline-step">
+        <div class="pipeline-step-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--green)"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg></div>
+        <h4>Индекс здоровья</h4>
+        <p>Комплексная оценка 0–100%</p>
+      </div>
+      <div class="pipeline-arrow"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--text-4)"><path d="M5 12h14M12 5l7 7-7 7"/></svg></div>
+      <div class="pipeline-step">
+        <div class="pipeline-step-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--yellow)"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></div>
+        <h4>Прогноз ресурса</h4>
+        <p>Расчёт оставшихся часов до отказа</p>
+      </div>
+      <div class="pipeline-arrow"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--text-4)"><path d="M5 12h14M12 5l7 7-7 7"/></svg></div>
+      <div class="pipeline-step">
+        <div class="pipeline-step-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--orange)"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg></div>
+        <h4>Уведомления</h4>
+        <p>Telegram, браузер, веб-панель</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="features">
+  <div class="container">
+    <div class="section-label reveal">Возможности</div>
+    <h2 class="section-title reveal">Полный цикл мониторинга</h2>
+    <p class="section-desc reveal">Интеллектуальные алгоритмы, прогнозирование на основе данных, отображение в реальном времени.</p>
+    <div class="features-grid">
+      <div class="feature-card reveal"><span class="feature-num">01</span><h3>Умный поиск отклонений</h3><p>Два алгоритма — статистический анализ и машинное обучение — работают вместе и находят отклонения, которые не видны простому контролю порогов</p><span class="feature-tag">ИИ-анализ</span></div>
+      <div class="feature-card reveal"><span class="feature-num">02</span><h3>Индекс здоровья 0–100%</h3><p>Комплексная оценка состояния оборудования в виде интуитивно понятного процента на основе всех контролируемых параметров</p><span class="feature-tag">Аналитика</span></div>
+      <div class="feature-card reveal"><span class="feature-num">03</span><h3>Прогноз остаточного ресурса</h3><p>Расчёт оставшихся часов работы до возможного отказа на основе тенденции изменения индекса здоровья</p><span class="feature-tag">Прогноз</span></div>
+      <div class="feature-card reveal"><span class="feature-num">04</span><h3>Мониторинг в реальном времени</h3><p>Данные обновляются на экране мгновенно — без перезагрузки страницы, без задержек</p><span class="feature-tag">Online</span></div>
+      <div class="feature-card reveal"><span class="feature-num">05</span><h3>Многоуровневые тревоги</h3><p>Четыре уровня: НОРМА, ВНИМАНИЕ, ОПАСНО, АВАРИЯ — с визуальной и цветовой индикацией</p><span class="feature-tag">Сигнализация</span></div>
+      <div class="feature-card reveal"><span class="feature-num">06</span><h3>Уведомления</h3><p>Мгновенные сообщения в Telegram и push-уведомления в браузере — с защитой от повторных ложных срабатываний</p><span class="feature-tag">Интеграции</span></div>
+      <div class="feature-card reveal"><span class="feature-num">07</span><h3>Работает на любом устройстве</h3><p>Устанавливается как обычное приложение на телефон, планшет или компьютер — доступно даже без интернета</p><span class="feature-tag">Мобильность</span></div>
+      <div class="feature-card reveal"><span class="feature-num">08</span><h3>Автоматические отчёты</h3><p>Генерация PDF-отчётов о состоянии оборудования с графиками, показателями и рекомендациями</p><span class="feature-tag">Отчётность</span></div>
+      <div class="feature-card reveal"><span class="feature-num">09</span><h3>Полный контроль</h3><p>Все метрики, логи и графики работы системы доступны на дашбордах — полная прозрачность на каждом уровне</p><span class="feature-tag">Наблюдаемость</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="health-demo">
+  <div class="container">
+    <div class="section-label reveal">Демонстрация</div>
+    <h2 class="section-title reveal">Индекс здоровья оборудования</h2>
+    <div class="health-display reveal">
+      <div class="health-gauge">
+        <svg width="240" height="240" viewBox="0 0 240 240">
+          <circle class="health-gauge-bg" cx="120" cy="120" r="110"/>
+          <circle class="health-gauge-fill" id="gaugeFill" cx="120" cy="120" r="110"/>
+        </svg>
+        <div class="health-gauge-value">
+          <span class="number" id="gaugeNumber">0</span>
+          <span class="unit">% здоровья</span>
+        </div>
+      </div>
+      <div class="health-info">
+        <h3>Комплексная оценка состояния</h3>
+        <p>Индекс здоровья рассчитывается на основе всех контролируемых параметров с использованием статистических методов и машинного обучения.</p>
+        <div class="alert-levels">
+          <div class="alert-level"><span class="alert-dot" style="background:var(--green)"></span><span>Норма</span><strong>75–100%</strong></div>
+          <div class="alert-level"><span class="alert-dot" style="background:var(--yellow)"></span><span>Предупреждение</span><strong>50–74%</strong></div>
+          <div class="alert-level"><span class="alert-dot" style="background:var(--orange)"></span><span>Критично</span><strong>25–49%</strong></div>
+          <div class="alert-level"><span class="alert-dot" style="background:var(--red)"></span><span>Авария</span><strong>0–24%</strong></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="sensors">
+  <div class="container">
+    <div class="section-label reveal">Параметры</div>
+    <h2 class="section-title reveal">Контролируемые параметры</h2>
+    <p class="section-desc reveal">Непрерывный сбор данных с датчиков оборудования, подключённого через АСУ ТП. Набор параметров настраивается под конкретный агрегат.</p>
+    <div class="sensors-grid reveal">
+      <div class="sensor-card"><div class="sensor-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--cyan)"><path d="M2 12h2l3-7 4 14 4-10 3 6h4"/></svg></div><h4>Вибрация</h4><span class="sensor-range">подшипники</span><div class="sensor-unit">мм/с</div></div>
+      <div class="sensor-card"><div class="sensor-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--red)"><path d="M14 14.76V3.5a2.5 2.5 0 00-5 0v11.26a4.5 4.5 0 105 0z"/></svg></div><h4>Температура</h4><span class="sensor-range">узлы трения</span><div class="sensor-unit">°C</div></div>
+      <div class="sensor-card"><div class="sensor-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--blue)"><path d="M12 2v6m0 8v6M8 8l-2-2m12 0l-2 2M8 16l-2 2m12 0l-2-2"/><circle cx="12" cy="12" r="4"/></svg></div><h4>Давление нагнетания</h4><span class="sensor-range">на выходе</span><div class="sensor-unit">бар</div></div>
+      <div class="sensor-card"><div class="sensor-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--purple)"><path d="M12 2v6m0 8v6M8 8l-2 2m12-2l-2-2M8 16l-2-2m12 2l-2 2"/><circle cx="12" cy="12" r="4"/></svg></div><h4>Давление всасывания</h4><span class="sensor-range">на входе</span><div class="sensor-unit">бар</div></div>
+      <div class="sensor-card"><div class="sensor-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--yellow)"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg></div><h4>Ток двигателя</h4><span class="sensor-range">электродвигатель</span><div class="sensor-unit">А</div></div>
+    </div>
+  </div>
+</section>
+
+<section id="advantages">
+  <div class="container">
+    <div class="section-label reveal">Преимущества</div>
+    <h2 class="section-title reveal">Почему РАДАР</h2>
+    <p class="section-desc reveal">Интеллектуальный мониторинг для промышленных предприятий. Подключается к любой системе АСУ ТП.</p>
+    <div class="adv-grid">
+      <div class="adv-card reveal"><div class="adv-icon"><i class="devicon-python-plain" style="color:var(--cyan);font-size:18px"></i></div><div><h3>Раннее обнаружение неполадок</h3><p>Алгоритмы машинного обучения выявляют отклонения на ранних стадиях — задолго до критической поломки</p></div></div>
+      <div class="adv-card reveal"><div class="adv-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--cyan)"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></div><div><h3>Прогноз, а не констатация</h3><p>Система предсказывает оставшийся ресурс и позволяет планировать обслуживание заранее</p></div></div>
+      <div class="adv-card reveal"><div class="adv-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--cyan)"><path d="M12 2v6m0 8v6M2 12h6m8 0h6"/><circle cx="12" cy="12" r="4"/></svg></div><div><h3>Совместимость с АСУ ТП</h3><p>Подключается по стандартным протоколам — OPC UA, Modbus TCP, MQTT — без замены датчиков</p></div></div>
+      <div class="adv-card reveal"><div class="adv-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--cyan)"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/></svg></div><div><h3>Цифровой двойник</h3><p>Виртуальная модель оборудования отслеживает все параметры и сопоставляет их с нормальным режимом</p></div></div>
+      <div class="adv-card reveal"><div class="adv-icon"><i class="devicon-docker-plain" style="color:var(--cyan);font-size:18px"></i></div><div><h3>Готово к развёртыванию</h3><p>Поставляется в контейнерах — быстро устанавливается на любой сервер, масштабируется</p></div></div>
+      <div class="adv-card reveal"><div class="adv-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--cyan)"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg></div><div><h3>Защита данных</h3><p>Надёжное шифрование паролей, ограничение частоты запросов, проверка уязвимостей</p></div></div>
+      <div class="adv-card reveal"><div class="adv-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--cyan)"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></svg></div><div><h3>Доступ с любого устройства</h3><p>Веб-интерфейс устанавливается на телефон, планшет или компьютер — работает даже офлайн</p></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="scenarios">
+  <div class="container">
+    <div class="section-label reveal">Сценарии</div>
+    <h2 class="section-title reveal">Что обнаруживает система</h2>
+    <p class="section-desc reveal">РАДАР распознаёт типичные сценарии развития неисправностей и заблаговременно предупреждает оператора.</p>
+    <div class="scenarios-grid">
+      <div class="scenario-card reveal">
+        <div class="scenario-header"><div class="scenario-icon" style="background:rgba(251,146,60,.1); border:1px solid rgba(251,146,60,.15);"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--orange)"><circle cx="12" cy="12" r="3"/><path d="M12 1v4m0 14v4M4.22 4.22l2.83 2.83m9.9 9.9l2.83 2.83M1 12h4m14 0h4M4.22 19.78l2.83-2.83m9.9-9.9l2.83-2.83"/></svg></div><h3>Износ подшипника</h3></div>
+        <ul class="scenario-symptoms"><li>Постепенный рост вибрации</li><li>Повышение температуры узла</li><li>Появление характерного спектра</li></ul>
+        <div class="scenario-result">Система фиксирует тренд за 50–200 часов до критического состояния — достаточно для плановой замены</div>
+      </div>
+      <div class="scenario-card reveal">
+        <div class="scenario-header"><div class="scenario-icon" style="background:rgba(251,191,36,.1); border:1px solid rgba(251,191,36,.15);"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--yellow)"><path d="M12 2.69l5.66 5.66a8 8 0 11-11.31 0z"/></svg></div><h3>Износ уплотнений</h3></div>
+        <ul class="scenario-symptoms"><li>Падение давления нагнетания</li><li>Рост давления всасывания</li><li>Нестабильность расхода</li></ul>
+        <div class="scenario-result">Отклонение давления фиксируется задолго до появления видимой течи — ремонт без остановки</div>
+      </div>
+      <div class="scenario-card reveal">
+        <div class="scenario-header"><div class="scenario-icon" style="background:rgba(248,113,113,.1); border:1px solid rgba(248,113,113,.15);"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--red)"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg></div><h3>Кавитация и перегрузка</h3></div>
+        <ul class="scenario-symptoms"><li>Резкие скачки давления</li><li>Нестабильность тока двигателя</li><li>Повышенная вибрация</li></ul>
+        <div class="scenario-result">Опасный режим распознаётся за минуты — система немедленно оповещает оператора</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="economics">
+  <div class="container">
+    <div class="section-label reveal">Экономика</div>
+    <h2 class="section-title reveal">Окупаемость с первой предотвращённой аварии</h2>
+    <p class="section-desc reveal">Сравнение традиционного подхода к обслуживанию с предиктивным мониторингом РАДАР.</p>
+    <div class="economics-grid reveal">
+      <div class="econ-card">
+        <h3>Без РАДАР</h3>
+        <div class="econ-row"><span>Плановое обслуживание</span><span class="value negative">~500 тыс. ₽/год</span></div>
+        <div class="econ-row"><span>Аварийный ремонт (1 случай)</span><span class="value negative">~3 млн ₽</span></div>
+        <div class="econ-row"><span>Простой производства</span><span class="value negative">~2 млн ₽/сутки</span></div>
+        <div class="econ-total econ-row"><span>Потенциальный ущерб</span><span class="value negative">от 5 млн ₽</span></div>
+      </div>
+      <div class="econ-card highlight">
+        <h3>С РАДАР</h3>
+        <div class="econ-row"><span>Внедрение системы</span><span class="value">разовые вложения</span></div>
+        <div class="econ-row"><span>Обслуживание системы</span><span class="value">минимальные затраты</span></div>
+        <div class="econ-row"><span>Предотвращённые аварии</span><span class="value positive">экономия от 5 млн ₽</span></div>
+        <div class="econ-total econ-row"><span>Окупаемость</span><span class="value positive">1 авария</span></div>
+      </div>
+    </div>
+    <div class="roi-banner reveal">
+      <div class="roi-banner-icon">💡</div>
+      <div>
+        <h3>Система окупает себя после предотвращения одной аварии</h3>
+        <p>Плановый ремонт обходится в 5–10 раз дешевле аварийного. РАДАР переводит обслуживание из реактивного режима в плановый.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="architecture">
+  <div class="container">
+    <div class="section-label reveal">Архитектура</div>
+    <h2 class="section-title reveal">Структура системы</h2>
+    <p class="section-desc reveal">Чёткое разделение на уровни: интерфейс, логика, данные и инфраструктура.</p>
+    <div class="arch-diagram reveal">
+      <div class="arch-layers">
+        <div class="arch-layer"><div class="arch-layer-label">Интерфейс</div><div class="arch-layer-nodes"><div class="arch-node primary">Веб-панель</div><div class="arch-node primary">Мобильное приложение</div><div class="arch-node">Графики online</div></div></div>
+        <div class="arch-connector"></div>
+        <div class="arch-layer"><div class="arch-layer-label">Логика</div><div class="arch-layer-nodes"><div class="arch-node primary">Сервер приложений</div><div class="arch-node">Статистика</div><div class="arch-node">Машинное обучение</div><div class="arch-node">Индекс здоровья</div><div class="arch-node">Прогноз ресурса</div><div class="arch-node">Уведомления</div><div class="arch-node">Отчёты</div></div></div>
+        <div class="arch-connector"></div>
+        <div class="arch-layer"><div class="arch-layer-label">Данные</div><div class="arch-layer-nodes"><div class="arch-node primary">PostgreSQL</div><div class="arch-node">Redis</div><div class="arch-node">Хранение истории</div></div></div>
+        <div class="arch-connector"></div>
+        <div class="arch-layer"><div class="arch-layer-label">Развёртывание</div><div class="arch-layer-nodes"><div class="arch-node">Docker</div><div class="arch-node">Kubernetes</div><div class="arch-node">Автоматизация</div></div></div>
+        <div class="arch-connector"></div>
+        <div class="arch-layer"><div class="arch-layer-label">Контроль</div><div class="arch-layer-nodes"><div class="arch-node primary">Мониторинг</div><div class="arch-node">Дашборды</div><div class="arch-node">Логи</div><div class="arch-node">Безопасность</div></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="techstack">
+  <div class="container">
+    <div class="section-label reveal">Технологии</div>
+    <h2 class="section-title reveal">Технологический стек</h2>
+    <p class="section-desc reveal">Проверенные технологии для надёжной работы системы в промышленных условиях.</p>
+    <div class="tech-categories">
+      <div class="tech-category reveal"><h3>Серверная часть</h3><ul class="tech-list"><li><i class="devicon-python-plain" style="color:#ffd43b"></i> Python — основной язык</li><li><i class="devicon-flask-original" style="color:#fff"></i> Flask — веб-фреймворк</li><li><span class="dot"></span> scikit-learn — машинное обучение</li><li><span class="dot"></span> SQLAlchemy — работа с БД</li><li><span class="dot"></span> Gunicorn — промышленный сервер</li></ul></div>
+      <div class="tech-category reveal"><h3>Интерфейс</h3><ul class="tech-list"><li><i class="devicon-javascript-plain" style="color:#f7df1e"></i> JavaScript — логика интерфейса</li><li><span class="dot"></span> Chart.js — графики и диаграммы</li><li><span class="dot"></span> Обновление данных в реальном времени</li><li><span class="dot"></span> Офлайн-режим и мобильная версия</li><li><span class="dot"></span> Доступность для людей с ограничениями</li></ul></div>
+      <div class="tech-category reveal"><h3>Базы данных</h3><ul class="tech-list"><li><i class="devicon-postgresql-plain" style="color:#336791"></i> PostgreSQL — основная БД</li><li><i class="devicon-redis-plain" style="color:#dc382d"></i> Redis — быстрый кэш</li><li><span class="dot"></span> SQLite — для локальной разработки</li></ul></div>
+      <div class="tech-category reveal"><h3>Развёртывание</h3><ul class="tech-list"><li><i class="devicon-docker-plain" style="color:#2496ed"></i> Docker — упаковка в контейнеры</li><li><span class="dot"></span> Docker Compose — запуск сервисов</li><li><i class="devicon-kubernetes-plain" style="color:#326ce5"></i> Kubernetes — управление в масштабе</li><li><span class="dot"></span> Автоматическое масштабирование</li></ul></div>
+      <div class="tech-category reveal"><h3>Мониторинг системы</h3><ul class="tech-list"><li><i class="devicon-prometheus-plain" style="color:#e6522c"></i> Prometheus — сбор метрик</li><li><i class="devicon-grafana-plain" style="color:#f46800"></i> Grafana — графики и дашборды</li><li><span class="dot"></span> Loki — журнал событий</li><li><span class="dot"></span> Пользовательские метрики</li></ul></div>
+      <div class="tech-category reveal"><h3>Безопасность и CI/CD</h3><ul class="tech-list"><li><i class="devicon-github-original" style="color:#fff"></i> GitHub Actions — автоматизация</li><li><span class="dot"></span> Проверка уязвимостей в контейнерах</li><li><span class="dot"></span> Анализ безопасности кода</li><li><span class="dot"></span> Автопроверки перед коммитом</li></ul></div>
+    </div>
+  </div>
+</section>
+
+<section id="cta">
+  <div class="container">
+    <div class="cta-inner reveal">
+      <div class="cta-text">
+        <div class="section-label">Начните сегодня</div>
+        <h2 class="cta-title">Запустите РАДАР<br>за 5 минут</h2>
+        <p class="cta-desc">
+          Один контейнер — и система мониторинга работает. Подключается к вашей АСУ ТП по стандартным промышленным протоколам.
+        </p>
+        <div class="cta-logos">
+          <div class="cta-logo-item"><i class="devicon-docker-plain"></i></div>
+          <div class="cta-logo-item"><i class="devicon-kubernetes-plain"></i></div>
+          <div class="cta-logo-item"><i class="devicon-python-plain"></i></div>
+          <div class="cta-logo-item"><i class="devicon-postgresql-plain"></i></div>
+          <div class="cta-logo-item"><i class="devicon-redis-plain"></i></div>
+          <div class="cta-logo-item"><i class="devicon-grafana-plain"></i></div>
+          <div class="cta-logo-item"><i class="devicon-prometheus-plain"></i></div>
+          <div class="cta-logo-item"><i class="devicon-linux-plain"></i></div>
+        </div>
+        <div class="cta-actions">
+          <a href="https://github.com" class="cta-btn" target="_blank" rel="noopener">
+            <i class="devicon-github-original" style="font-size:15px"></i> Исходный код
+          </a>
+          <a href="#hero" class="cta-btn-secondary">Подробнее ↑</a>
+        </div>
+      </div>
+      <div class="terminal">
+        <div class="terminal-bar">
+          <span class="terminal-dot r"></span>
+          <span class="terminal-dot y"></span>
+          <span class="terminal-dot g"></span>
+          <span class="terminal-title">terminal</span>
+        </div>
+        <div class="terminal-body">
+          <div><span class="prompt">$ </span><span class="cmd">git clone https://github.com/org/radar</span></div>
+          <div><span class="output">Cloning into 'radar'...</span></div>
+          <div><span class="prompt">$ </span><span class="cmd">cd radar && </span><span class="flag">cp</span><span class="cmd"> .env.example .env</span></div>
+          <div><span class="prompt">$ </span><span class="cmd">docker compose up </span><span class="flag">-d</span><span class="cmd"> </span><span class="flag">--build</span></div>
+          <div>&nbsp;</div>
+          <div><span class="output">[+] Building 12/12</span></div>
+          <div><span class="check"> ✔</span><span class="output"> Container radar-postgres    </span><span class="check">Healthy</span></div>
+          <div><span class="check"> ✔</span><span class="output"> Container radar-redis       </span><span class="check">Started</span></div>
+          <div><span class="check"> ✔</span><span class="output"> Container radar-app         </span><span class="check">Started</span></div>
+          <div><span class="check"> ✔</span><span class="output"> Container radar-prometheus  </span><span class="check">Started</span></div>
+          <div><span class="check"> ✔</span><span class="output"> Container radar-grafana     </span><span class="check">Started</span></div>
+          <div>&nbsp;</div>
+          <div><span class="highlight"> ✓ РАДАР запущен: http://localhost:5000</span><span class="cursor"></span></div>
+        </div>
+      </div>
+    </div>
+    <div class="tech-logos-strip reveal">
+      <div class="tech-logo-pill"><i class="devicon-docker-plain"></i> Docker</div>
+      <div class="tech-logo-pill"><i class="devicon-kubernetes-plain"></i> Kubernetes</div>
+      <div class="tech-logo-pill"><i class="devicon-python-plain"></i> Python</div>
+      <div class="tech-logo-pill"><i class="devicon-postgresql-plain"></i> PostgreSQL</div>
+      <div class="tech-logo-pill"><i class="devicon-redis-plain"></i> Redis</div>
+      <div class="tech-logo-pill"><i class="devicon-grafana-plain"></i> Grafana</div>
+      <div class="tech-logo-pill"><i class="devicon-prometheus-plain"></i> Prometheus</div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <span>РАДАР — Система предиктивного мониторинга промышленного оборудования</span>
+  <span>© 2026</span>
+</footer>
+
+<script>
+const reveals = document.querySelectorAll('.reveal');
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach((entry, i) => {
+    if (entry.isIntersecting) {
+      setTimeout(() => entry.target.classList.add('visible'), i * 60);
+      observer.unobserve(entry.target);
+    }
+  });
+}, { threshold: 0.12 });
+reveals.forEach(el => observer.observe(el));
+
+const counters = document.querySelectorAll('[data-counter]');
+const counterObserver = new IntersectionObserver((entries) => {
+  entries.forEach(entry => {
+    if (entry.isIntersecting) {
+      const el = entry.target;
+      const target = parseInt(el.dataset.counter);
+      let current = 0;
+      const step = Math.max(1, Math.floor(target / 25));
+      const interval = setInterval(() => {
+        current += step;
+        if (current >= target) { current = target; clearInterval(interval); }
+        el.textContent = current;
+      }, 35);
+      counterObserver.unobserve(el);
+    }
+  });
+}, { threshold: 0.5 });
+counters.forEach(el => counterObserver.observe(el));
+
+const gaugeFill = document.getElementById('gaugeFill');
+const gaugeNumber = document.getElementById('gaugeNumber');
+const r = 110;
+const circumference = 2 * Math.PI * r;
+gaugeFill.style.strokeDasharray = circumference;
+gaugeFill.style.strokeDashoffset = circumference;
+
+const gaugeObserver = new IntersectionObserver((entries) => {
+  entries.forEach(entry => {
+    if (entry.isIntersecting) {
+      const target = 78;
+      const offset = circumference - (target / 100) * circumference;
+      setTimeout(() => {
+        gaugeFill.style.strokeDashoffset = offset;
+        if (target >= 75) gaugeFill.style.stroke = 'var(--green)';
+        else if (target >= 50) gaugeFill.style.stroke = 'var(--yellow)';
+        else if (target >= 25) gaugeFill.style.stroke = 'var(--orange)';
+        else gaugeFill.style.stroke = 'var(--red)';
+      }, 300);
+      let current = 0;
+      const numInterval = setInterval(() => {
+        current++;
+        if (current >= target) { current = target; clearInterval(numInterval); }
+        gaugeNumber.textContent = current;
+      }, 22);
+      gaugeObserver.unobserve(entry.target);
+    }
+  });
+}, { threshold: 0.5 });
+gaugeObserver.observe(document.querySelector('.health-gauge'));
+
+window.addEventListener('scroll', () => {
+  const grid = document.querySelector('.hero-grid');
+  if (grid) grid.style.transform = `translateY(${window.scrollY * 0.25}px)`;
+});
+
+const sections = document.querySelectorAll('section[id]');
+const navLinks = document.querySelectorAll('.nav-links a');
+window.addEventListener('scroll', () => {
+  let current = '';
+  sections.forEach(section => {
+    if (window.scrollY >= section.offsetTop - 200) current = section.id;
+  });
+  navLinks.forEach(link => {
+    link.style.color = link.getAttribute('href') === `#${current}` ? 'var(--text)' : '';
+  });
+});
+</script>
+</body>
+</html>
