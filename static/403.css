@@ -1,18 +1,24 @@
 /*
- * 403.css — стили страницы «Доступ запрещён».
- * Вынесены из templates/403.html ради CSP без unsafe-inline в style-src.
+ * 403.css — Command Center aesthetic.
+ * Страница «Доступ запрещён».
  */
 :root {
-  --bg: #09090b;
-  --surface: rgba(24, 24, 27, .6);
-  --border: rgba(63, 63, 70, .4);
-  --text: #fafafa;
-  --text-2: #a1a1aa;
-  --red: #f87171;
+  --bg: #06080a;
+  --surface: rgba(14,18,24,.7);
+  --surface-solid: #0e1218;
+  --border: rgba(40,56,72,.45);
+  --border-h: rgba(56,78,100,.55);
+  --text: #e8ecf0;
+  --text-2: #8b9bb0;
+  --text-3: #6b7d94;
+  --red: #ff4757;
+  --teal: #00c9a7;
+  --mono: 'JetBrains Mono', monospace;
+  --sans: 'Inter', system-ui, sans-serif;
 }
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body {
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: var(--sans);
   background: var(--bg);
   color: var(--text);
   display: flex;
@@ -21,6 +27,7 @@ body {
   min-height: 100vh;
   text-align: center;
   padding: 24px;
+  -webkit-font-smoothing: antialiased;
 }
 body::before {
   content: '';
@@ -28,44 +35,62 @@ body::before {
   inset: 0;
   pointer-events: none;
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  opacity: .025;
+  opacity: .03;
 }
 @media (pointer:coarse) and (max-width:640px) { body::before { display:none; } }
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,.015) 2px, rgba(0,0,0,.015) 4px);
+  mix-blend-mode: multiply;
+}
+@media (pointer:coarse) and (max-width:640px) { body::after { display:none; } }
 .wrap {
   position: relative;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 40px 32px;
-  max-width: 360px;
+  border-radius: 12px;
+  padding: 48px 36px;
+  max-width: 380px;
   width: 100%;
+  box-shadow: 0 0 0 1px rgba(40,56,72,.2) inset, 0 24px 48px -12px rgba(0,0,0,.6);
+}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+  .wrap { backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%); }
 }
 h1 {
-  font-size: 88px;
-  font-weight: 900;
+  font-size: 72px;
+  font-weight: 700;
   line-height: 1;
   color: var(--red);
-  letter-spacing: -4px;
+  letter-spacing: -3px;
   margin-bottom: 8px;
+  font-family: var(--mono);
 }
 .label {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 3px;
   text-transform: uppercase;
   color: var(--text-2);
   margin-bottom: 16px;
+  font-family: var(--mono);
 }
 p { color: var(--text-2); font-size: 13px; line-height: 1.7; margin-bottom: 24px; }
 a {
   display: inline-block;
   padding: 12px 28px;
-  background: var(--text);
-  color: var(--bg);
+  background: var(--teal);
+  color: #fff;
   text-decoration: none;
-  border-radius: 10px;
-  font-size: 13px;
-  font-weight: 600;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 700;
   transition: opacity .15s;
+  font-family: var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 1px;
 }
-a:hover, a:focus-visible { opacity: .9; outline: none; }
+a:hover, a:focus-visible { opacity: .85; outline: none; }

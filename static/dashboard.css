@@ -1,93 +1,89 @@
 /*
- * RADAR dashboard — стили вынесены из templates/index.html.
- * Цели:
- *   1. Кешировать CSS отдельно от HTML (max-age).
- *   2. Убрать `<style>` и большую часть `style="..."` из шаблона, чтобы
- *      позволить ужесточить CSP (style-src без 'unsafe-inline'), когда
- *      остальные шаблоны (login.html, 403.html) тоже будут очищены.
- *   3. Сократить повторы: цветовые варианты параметр-карточек
- *      выражены модификаторами .pcard--<color>.
+ * RADAR — Command Center aesthetic.
+ * Premium industrial monitoring: data-dense, high-contrast, refined.
+ *
+ * Design language:
+ *   - Deep charcoal surfaces with subtle blue-steel undertones
+ *   - Teal primary accent (industrial monitoring heritage)
+ *   - Warm amber for warnings (legacy SCADA)
+ *   - Typography: tight tracking on data values, generous on labels
+ *   - Layered surfaces: base → panel → card → elevated
+ *   - Noise texture adds analog warmth to digital precision
  */
 
 /* ═══════════════════════════════════════════
-   DARK THEME (default) — Apple-inspired
+   DARK THEME (default)
    ═══════════════════════════════════════════ */
 :root,
 [data-theme="dark"] {
-  --bg:#09090b;--bg-secondary:#0a0a0c;--bg-tertiary:#0f0f11;
-  --surface:rgba(24,24,27,.6);--surface-solid:#18181b;--surface-2:rgba(39,39,42,.5);
-  --surface-hover:rgba(39,39,42,.7);
-  --border:rgba(63,63,70,.4);--border-h:rgba(82,82,91,.5);--border-subtle:rgba(63,63,70,.25);
-  /* Контрастная иерархия (WCAG AA = 4.5:1 для текста <18px):
-     - --text-3 (метки карточек, таймстампы событий): #71717a давал
-       3.5:1 на --surface-solid, теперь #9e9ea3 → ~6.5:1.
-     - --text-4 (только декорация: placeholder, иконка в поиске,
-       подпись под иконкой в моб. навигации): #8e8e93 → ~5.3:1.
-     Менять --text-4 на что-то декоративно-неконтрастное — только
-     одновременно сужая его использование до aria-hidden-сайтов. */
-  --text:#fafafa;--text-2:#a1a1aa;--text-3:#9e9ea3;--text-4:#8e8e93;
-  --green:#4ade80;--green-dim:rgba(74,222,128,.08);
-  --yellow:#fbbf24;--yellow-dim:rgba(251,191,36,.08);
-  --orange:#fb923c;--orange-dim:rgba(251,146,60,.08);
-  --red:#f87171;--red-dim:rgba(248,113,113,.08);
-  --blue:#60a5fa;--blue-dim:rgba(96,165,250,.08);
+  --bg:#06080a;--bg-secondary:#0a0d10;--bg-tertiary:#0e1116;
+  --surface:rgba(14,18,24,.7);--surface-solid:#0e1218;--surface-2:rgba(18,24,32,.6);
+  --surface-hover:rgba(22,30,40,.75);
+  --surface-elevated:rgba(20,28,38,.85);
+  --border:rgba(40,56,72,.45);--border-h:rgba(56,78,100,.55);--border-subtle:rgba(32,48,64,.3);
+  --text:#e8ecf0;--text-2:#8b9bb0;--text-3:#6b7d94;--text-4:#4a5d73;
+  --green:#00e5a0;--green-dim:rgba(0,229,160,.08);
+  --yellow:#ffb020;--yellow-dim:rgba(255,176,32,.08);
+  --orange:#ff7847;--orange-dim:rgba(255,120,71,.08);
+  --red:#ff4757;--red-dim:rgba(255,71,87,.08);
+  --blue:#2ed8f7;--blue-dim:rgba(46,216,247,.06);
   --purple:#a78bfa;--purple-dim:rgba(167,139,250,.08);
-  --cyan:#67e8f9;--cyan-dim:rgba(103,232,249,.08);
-  --shadow-sm:0 1px 2px rgba(0,0,0,.3);
-  --shadow-md:0 4px 12px rgba(0,0,0,.4);
-  --shadow-lg:0 8px 32px rgba(0,0,0,.5);
-  --shadow-xl:0 24px 48px rgba(0,0,0,.6);
-  --glass-bg:rgba(9,9,11,.85);--glass-border:rgba(63,63,70,.4);
-  --noise-opacity:.025;
+  --cyan:#2ed8f7;--cyan-dim:rgba(46,216,247,.06);
+  --teal:#00c9a7;--teal-dim:rgba(0,201,167,.06);
+  --amber:#f0a500;--amber-dim:rgba(240,165,0,.08);
+  --shadow-sm:0 1px 2px rgba(0,0,0,.4);
+  --shadow-md:0 4px 12px rgba(0,0,0,.5);
+  --shadow-lg:0 8px 32px rgba(0,0,0,.6);
+  --shadow-xl:0 24px 48px rgba(0,0,0,.7);
+  --glass-bg:rgba(6,8,10,.9);--glass-border:rgba(40,56,72,.45);
+  --noise-opacity:.03;
   --safe-b:env(safe-area-inset-bottom,0px);
   --mono:'JetBrains Mono',monospace;
+  --sans:'Inter',system-ui,-apple-system,sans-serif;
   --transition-theme:color .3s ease,background-color .3s ease,border-color .3s ease,box-shadow .3s ease;
   --stagger-step:.05s;
+  --ring-gradient-1:#00e5a0;--ring-gradient-2:#2ed8f7;
 }
 
 /* ═══════════════════════════════════════════
-   LIGHT THEME — Apple-inspired
+   LIGHT THEME
    ═══════════════════════════════════════════ */
 [data-theme="light"] {
-  --bg:#f5f5f7;--bg-secondary:#ffffff;--bg-tertiary:#f0f0f2;
-  --surface:rgba(255,255,255,.72);--surface-solid:#ffffff;--surface-2:rgba(245,245,247,.8);
-  --surface-hover:rgba(245,245,247,.9);
-  --border:rgba(0,0,0,.08);--border-h:rgba(0,0,0,.12);--border-subtle:rgba(0,0,0,.05);
-  /* Контрастная иерархия (см. подробности в dark-блоке):
-     - --text-3: было #86868b (3.36:1 на --bg) — fail AA. Опущено
-       до #6e6e73 (≈4.8:1). Совпадает по значению с --text-2 и
-       --text-4: в светлой теме разделение на 3 тира тонкого серого
-       не оставляет места для AA-совместимых шагов; декоративная
-       иерархия задаётся opacity/font-weight, а не цветом. */
-  --text:#1d1d1f;--text-2:#6e6e73;--text-3:rgba(110,110,115,.7);--text-4:rgba(110,110,115,.45);
-  --green:#34c759;--green-dim:rgba(52,199,89,.1);
-  --yellow:#ff9500;--yellow-dim:rgba(255,149,0,.08);
-  --orange:#ff6b35;--orange-dim:rgba(255,107,53,.08);
-  --red:#ff3b30;--red-dim:rgba(255,59,48,.08);
-  --blue:#007aff;--blue-dim:rgba(0,122,255,.06);
-  --purple:#af52de;--purple-dim:rgba(175,82,222,.08);
-  --cyan:#5ac8fa;--cyan-dim:rgba(90,200,250,.08);
-  --shadow-sm:0 1px 3px rgba(0,0,0,.06),0 1px 2px rgba(0,0,0,.04);
-  --shadow-md:0 4px 14px rgba(0,0,0,.08),0 2px 6px rgba(0,0,0,.04);
-  --shadow-lg:0 10px 40px rgba(0,0,0,.1),0 4px 12px rgba(0,0,0,.05);
-  --shadow-xl:0 20px 60px rgba(0,0,0,.12),0 8px 20px rgba(0,0,0,.06);
-  --glass-bg:rgba(255,255,255,.8);--glass-border:rgba(0,0,0,.08);
+  --bg:#f0f2f5;--bg-secondary:#ffffff;--bg-tertiary:#e8eaee;
+  --surface:rgba(255,255,255,.78);--surface-solid:#ffffff;--surface-2:rgba(240,242,245,.85);
+  --surface-hover:rgba(240,242,245,.95);
+  --surface-elevated:rgba(255,255,255,.92);
+  --border:rgba(0,0,0,.07);--border-h:rgba(0,0,0,.1);--border-subtle:rgba(0,0,0,.04);
+  --text:#111820;--text-2:#5a6b7e;--text-3:rgba(90,107,126,.7);--text-4:rgba(90,107,126,.4);
+  --green:#00b882;--green-dim:rgba(0,184,130,.08);
+  --yellow:#d4940a;--yellow-dim:rgba(212,148,10,.06);
+  --orange:#d95520;--orange-dim:rgba(217,85,32,.06);
+  --red:#dc2626;--red-dim:rgba(220,38,38,.06);
+  --blue:#0891b2;--blue-dim:rgba(8,145,178,.05);
+  --purple:#7c3aed;--purple-dim:rgba(124,58,237,.06);
+  --cyan:#0891b2;--cyan-dim:rgba(8,145,178,.05);
+  --teal:#0d9488;--teal-dim:rgba(13,148,136,.06);
+  --amber:#b47a00;--amber-dim:rgba(180,122,0,.06);
+  --shadow-sm:0 1px 3px rgba(0,0,0,.05),0 1px 2px rgba(0,0,0,.03);
+  --shadow-md:0 4px 14px rgba(0,0,0,.07),0 2px 6px rgba(0,0,0,.03);
+  --shadow-lg:0 10px 40px rgba(0,0,0,.08),0 4px 12px rgba(0,0,0,.03);
+  --shadow-xl:0 20px 60px rgba(0,0,0,.1),0 8px 20px rgba(0,0,0,.04);
+  --glass-bg:rgba(255,255,255,.88);--glass-border:rgba(0,0,0,.07);
   --noise-opacity:.015;
+  --ring-gradient-1:#00b882;--ring-gradient-2:#0891b2;
 }
 
 * { margin:0; padding:0; box-sizing:border-box; }
 html { height:100%; overflow:hidden; }
 body {
-  font-family:'Inter',system-ui,-apple-system,sans-serif;
+  font-family:var(--sans);
   background:var(--bg); color:var(--text);
   height:100%; display:flex; flex-direction:column; overflow:hidden;
   transition:var(--transition-theme);
+  -webkit-font-smoothing:antialiased;
+  -moz-osx-font-smoothing:grayscale;
 }
 
-/* Текстовые значения (показания параметров, события, пользовательские
-   данные) должны выделяться для копирования оператором в журнал.
-   user-select:none применяем точечно — только к UI-хрому, чтобы
-   кнопка/таб случайно не выделились при тапе-удержании. */
 .header, .bottom-nav, .nav-item, .header-nav-item, .chart-tab,
 .filter-btn, .action-btn, .install-btn, .theme-toggle,
 .tooltip-icon, .pwd-toggle, .load-more-btn, .skip-link, button {
@@ -96,8 +92,6 @@ body {
 
 /* ── Utility ── */
 .hidden { display:none !important; }
-
-/* Visually hidden — видим только при фокусе клавиатурой (skip-to-content). */
 .sr-only {
   position:absolute !important; width:1px; height:1px;
   padding:0; margin:-1px; overflow:hidden;
@@ -106,17 +100,15 @@ body {
 .skip-link {
   position:absolute; left:8px; top:8px; z-index:10000;
   padding:8px 14px; border-radius:8px;
-  background:var(--text); color:var(--bg);
+  background:var(--teal); color:#fff;
   font-size:13px; font-weight:600; text-decoration:none;
   transform:translateY(-200%); transition:transform .2s ease;
 }
 .skip-link:focus, .skip-link:focus-visible {
   transform:translateY(0);
-  outline:2px solid var(--blue); outline-offset:2px;
+  outline:2px solid var(--teal); outline-offset:2px;
 }
 
-/* Logout button — выглядит как ссылка, но технически submit формы,
-   чтобы разлогинивание работало без JS и уходило через CSRF-проверку. */
 .logout-form { display:inline; margin:0; padding:0; }
 .logout-btn {
   background:none; border:none; padding:0;
@@ -125,11 +117,6 @@ body {
 }
 .logout-btn:hover, .logout-btn:focus-visible { color:var(--red); outline:none; }
 
-/* ── prefers-reduced-motion ──
-   Пользователи, попросившие у ОС минимум движения (vestibular-disorders,
-   mobility-sickness), не должны видеть pulse/slideIn/shimmer/stagger/spin.
-   Сбрасываем длительности до безобидного 1мс вместо полного отключения,
-   чтобы события animationend по-прежнему приходили и код не ломался. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 1ms !important;
@@ -139,10 +126,7 @@ body {
   }
 }
 
-/* ── Noise ──
-   На touch-устройствах с малым экраном (вероятно слабый GPU/integrated
-   видеокарта) noise-paint отключается — лишний paint-layer ощутимо
-   съедает fps при скролле, а визуально на 360×640 шум почти не читается. */
+/* ── Noise ── */
 body::before {
   content:''; position:fixed; inset:0; z-index:0; pointer-events:none;
   opacity:var(--noise-opacity);
@@ -153,12 +137,32 @@ body::before {
   body::before { display:none; }
 }
 
-/* ── Header — Apple glassmorphism ──
-   backdrop-filter гейтится через @supports: при отсутствии поддержки
-   (старые Android WebView) фоллбэк — непрозрачный --glass-bg, иначе под
-   полупрозрачным фоном был бы просвечивающий контент. На мобильном
-   blur уменьшен до 12px — blur(20px) на fixed-элементе даёт заметный
-   fps-drop на слабых GPU. */
+/* ── Subtle ambient scanline effect for industrial feel ── */
+body::after {
+  content:''; position:fixed; inset:0; z-index:0; pointer-events:none;
+  background:repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 2px,
+    rgba(0,0,0,.015) 2px,
+    rgba(0,0,0,.015) 4px
+  );
+  mix-blend-mode:multiply;
+}
+@media (pointer:coarse) and (max-width:640px) {
+  body::after { display:none; }
+}
+[data-theme="light"] body::after {
+  background:repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 2px,
+    rgba(255,255,255,.02) 2px,
+    rgba(255,255,255,.02) 4px
+  );
+}
+
+/* ── Header — Command Center top bar ── */
 .header {
   background:var(--glass-bg);
   border-bottom:1px solid var(--glass-border);
@@ -182,31 +186,25 @@ body::before {
 .header-left { display:flex; align-items:center; gap:12px; }
 .logo-mark { display:flex; align-items:center; gap:10px; }
 .logo-icon {
-  width:24px; height:24px; border-radius:6px; background:var(--text);
+  width:28px; height:28px; border-radius:6px;
+  background:linear-gradient(135deg, var(--teal), var(--blue));
   display:flex; align-items:center; justify-content:center; flex-shrink:0;
 }
-/* currentColor внутри sprite-символов резолвится из CSS `color`,
-   поэтому красим именно им, а не `stroke:` (который не просочится
-   сквозь presentation-атрибут stroke="currentColor" на shape-элементах). */
-.logo-icon svg { width:14px; height:14px; color:var(--bg); }
+.logo-icon svg { width:15px; height:15px; color:#fff; }
 .header h1 {
   font-size:13px; font-weight:700; letter-spacing:4px;
   color:var(--text); text-transform:uppercase;
 }
 .conn {
-  font-size:11px; padding:4px 10px; border-radius:8px;
+  font-size:11px; padding:4px 10px; border-radius:6px;
   font-weight:500; font-family:var(--mono);
   display:flex; align-items:center; gap:6px;
 }
-.conn-ok { color:var(--green); background:var(--green-dim); border:1px solid rgba(74,222,128,.15); }
-.conn-err { color:var(--red); background:var(--red-dim); border:1px solid rgba(248,113,113,.15); }
+.conn-ok { color:var(--green); background:var(--green-dim); border:1px solid rgba(0,229,160,.15); }
+.conn-err { color:var(--red); background:var(--red-dim); border:1px solid rgba(255,71,87,.15); }
 .conn-dot { width:6px; height:6px; border-radius:50%; background:currentColor; }
 .conn-ok .conn-dot { animation:pulse 2s ease infinite; }
 @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:.3; } }
-/* Freshness: показывает «X сек назад» после первой точки данных.
-   Краснеет, если SSE молчит дольше порога (см. SSE_STALE_MS в app.js) —
-   полезно, когда поток молча оборвался, а conn-status ещё не успел
-   среагировать. */
 .freshness {
   font-size:10px; font-family:var(--mono); color:var(--text-3);
   padding:2px 6px; border-radius:6px; white-space:nowrap;
@@ -216,7 +214,7 @@ body::before {
 .header-right { display:flex; align-items:center; gap:16px; font-size:12px; }
 .header-right a { color:var(--text-3); text-decoration:none; font-weight:500; transition:color .2s; }
 .header-right a:hover { color:var(--red); }
-.user-name { color:var(--text-2); font-weight:500; font-size:12px; }
+.user-name { color:var(--text-2); font-weight:500; font-size:12px; font-family:var(--mono); letter-spacing:.3px; }
 
 /* ── Content ── */
 .content {
@@ -227,90 +225,108 @@ body::before {
 .page { display:none; padding:16px 16px 0; }
 .page.active { display:block; }
 
-/* ── Card — Apple-style ── */
+/* ── Card — layered industrial panel ── */
 .card {
-  background:var(--surface); border:1px solid var(--border); border-radius:16px;
+  background:var(--surface); border:1px solid var(--border); border-radius:12px;
   transition:var(--transition-theme); box-shadow:var(--shadow-sm);
 }
 .card:hover { border-color:var(--border-h); box-shadow:var(--shadow-md); }
 
-/* ── Health Hero ── */
-.hero { text-align:center; padding:32px 16px 20px; }
-.health-ring-wrap { position:relative; width:160px; height:160px; margin:0 auto; }
+/* ── Health Hero — centerpiece ── */
+.hero { text-align:center; padding:36px 16px 24px; position:relative; }
+.health-ring-wrap { position:relative; width:180px; height:180px; margin:0 auto; }
 .health-ring-wrap svg { width:100%; height:100%; }
-.ring-track { fill:none; stroke:rgba(255,255,255,.04); stroke-width:5; }
+.ring-track { fill:none; stroke:rgba(255,255,255,.03); stroke-width:4; }
+[data-theme="light"] .ring-track { stroke:rgba(0,0,0,.05); }
 .ring-fill {
-  fill:none; stroke-width:5; stroke-linecap:round;
+  fill:none; stroke-width:4; stroke-linecap:round;
   transition:stroke-dashoffset .8s cubic-bezier(.4,0,.2,1),stroke .5s;
 }
 .ring-glow {
-  fill:none; stroke-width:12; stroke-linecap:round; opacity:.1;
-  filter:blur(8px); transition:stroke-dashoffset .8s,stroke .5s;
+  fill:none; stroke-width:14; stroke-linecap:round; opacity:.08;
+  filter:blur(10px); transition:stroke-dashoffset .8s,stroke .5s;
 }
 .health-val {
   position:absolute; top:50%; left:50%;
   transform:translate(-50%,-50%); text-align:center;
 }
 .health-val .hv-num {
-  font-family:var(--mono); font-size:40px; font-weight:700; line-height:1;
-  transition:color .5s; letter-spacing:-1px;
+  font-family:var(--mono); font-size:44px; font-weight:700; line-height:1;
+  transition:color .5s; letter-spacing:-2px;
 }
 .health-val .hv-label {
-  font-size:10px; color:var(--text-3); text-transform:uppercase;
-  letter-spacing:2px; margin-top:4px; font-weight:500;
+  font-size:9px; color:var(--text-3); text-transform:uppercase;
+  letter-spacing:3px; margin-top:6px; font-weight:600;
 }
 .hero-status {
-  display:inline-flex; align-items:center; gap:6px; padding:6px 16px; border-radius:8px;
-  font-size:11px; font-weight:600; margin-top:14px;
-  text-transform:uppercase; letter-spacing:1px;
+  display:inline-flex; align-items:center; gap:6px; padding:6px 16px; border-radius:6px;
+  font-size:10px; font-weight:700; margin-top:16px;
+  text-transform:uppercase; letter-spacing:1.5px;
   transition:color .3s,background-color .3s,border-color .3s; border:1px solid var(--border);
+  font-family:var(--mono);
 }
-.hero-row { display:flex; justify-content:center; gap:32px; margin-top:20px; }
-.hero-mini { text-align:center; }
-.hero-mini .hm-val { font-family:var(--mono); font-size:15px; font-weight:500; color:var(--text); }
+.hero-row { display:flex; justify-content:center; gap:24px; margin-top:24px; }
+.hero-mini { text-align:center; min-width:64px; }
+.hero-mini .hm-val {
+  font-family:var(--mono); font-size:16px; font-weight:600; color:var(--text);
+  letter-spacing:-.3px;
+}
 .hero-mini .hm-lbl {
-  font-size:9px; color:var(--text-3); text-transform:uppercase; letter-spacing:1.5px;
-  margin-top:3px; font-weight:500;
+  font-size:8px; color:var(--text-3); text-transform:uppercase; letter-spacing:2px;
+  margin-top:4px; font-weight:600;
 }
 .hero-mini .hm-val::after { content:''; display:block; }
 
-/* ── Param Cards ── */
+/* ── Param Cards — instrument gauge aesthetic ── */
 .params-scroll {
-  display:flex; gap:8px; padding:4px 16px 20px;
+  display:flex; gap:6px; padding:4px 16px 20px;
   overflow-x:auto; -webkit-overflow-scrolling:touch;
   scroll-snap-type:x mandatory;
 }
 .params-scroll::-webkit-scrollbar { display:none; }
-.pcard { flex:0 0 130px; scroll-snap-align:start; padding:16px; border-radius:14px; }
-.pcard .pc-icon {
-  width:32px; height:32px; border-radius:8px;
-  display:flex; align-items:center; justify-content:center;
-  margin-bottom:12px;
+.pcard {
+  flex:0 0 120px; scroll-snap-align:start; padding:14px 12px; border-radius:10px;
+  position:relative; overflow:hidden;
 }
-.pcard .pc-icon svg { width:16px; height:16px; }
+/* Subtle top-edge glow on param cards */
+.pcard::before {
+  content:''; position:absolute; top:0; left:12px; right:12px; height:1px;
+  border-radius:1px; opacity:.5;
+}
+.pcard--red::before    { background:var(--red); }
+.pcard--orange::before { background:var(--orange); }
+.pcard--blue::before   { background:var(--blue); }
+.pcard--green::before  { background:var(--green); }
+.pcard--purple::before { background:var(--purple); }
+
+.pcard .pc-icon {
+  width:28px; height:28px; border-radius:6px;
+  display:flex; align-items:center; justify-content:center;
+  margin-bottom:10px;
+}
+.pcard .pc-icon svg { width:14px; height:14px; }
 .pcard .pc-label {
-  font-size:10px; color:var(--text-3); text-transform:uppercase;
-  letter-spacing:1px; font-weight:500;
+  font-size:9px; color:var(--text-3); text-transform:uppercase;
+  letter-spacing:1.5px; font-weight:600;
 }
 .pcard .pc-val {
-  font-family:var(--mono); font-size:22px; font-weight:700;
+  font-family:var(--mono); font-size:20px; font-weight:700;
   margin-top:4px; letter-spacing:-.5px;
 }
 .pcard .pc-unit {
-  font-size:11px; color:var(--text-3); font-weight:400;
-  font-family:'Inter',sans-serif; margin-left:2px;
+  font-size:10px; color:var(--text-3); font-weight:400;
+  font-family:var(--sans); margin-left:2px;
 }
 
-/* Цветовые модификаторы — раньше это были inline-style="..." на .pc-icon.
-   Иконка (SVG через <use>) красится через currentColor. */
-.pcard--red  .pc-icon { background:var(--red-dim);    color:var(--red); }
-.pcard--red  .pc-val  { color:var(--red); }
+/* Color modifiers */
+.pcard--red    .pc-icon { background:var(--red-dim);    color:var(--red); }
+.pcard--red    .pc-val  { color:var(--red); }
 .pcard--orange .pc-icon { background:var(--orange-dim); color:var(--orange); }
 .pcard--orange .pc-val  { color:var(--orange); }
-.pcard--blue .pc-icon { background:var(--blue-dim);  color:var(--blue); }
-.pcard--blue .pc-val  { color:var(--blue); }
-.pcard--green .pc-icon { background:var(--green-dim); color:var(--green); }
-.pcard--green .pc-val  { color:var(--green); }
+.pcard--blue   .pc-icon { background:var(--blue-dim);   color:var(--blue); }
+.pcard--blue   .pc-val  { color:var(--blue); }
+.pcard--green  .pc-icon { background:var(--green-dim);  color:var(--green); }
+.pcard--green  .pc-val  { color:var(--green); }
 .pcard--purple .pc-icon { background:var(--purple-dim); color:var(--purple); }
 .pcard--purple .pc-val  { color:var(--purple); }
 
@@ -318,61 +334,56 @@ body::before {
 .chart-tabs { display:flex; gap:4px; padding:4px 16px; overflow-x:auto; -webkit-overflow-scrolling:touch; }
 .chart-tabs::-webkit-scrollbar { display:none; }
 .chart-tab {
-  flex:0 0 auto; padding:7px 14px; border-radius:8px;
-  font-size:12px; font-weight:500;
+  flex:0 0 auto; padding:6px 12px; border-radius:6px;
+  font-size:11px; font-weight:600;
   background:transparent; border:1px solid transparent; color:var(--text-3);
   cursor:pointer; white-space:nowrap;
   transition:color .2s,background-color .2s,border-color .2s;
-  font-family:inherit;
+  font-family:var(--mono); letter-spacing:.3px; text-transform:uppercase;
 }
 .chart-tab:hover { color:var(--text-2); }
-.chart-tab.active { background:var(--surface); border-color:var(--border); color:var(--text); }
+.chart-tab.active { background:var(--surface); border-color:var(--border); color:var(--teal); }
 .chart-area { padding:8px 16px; }
-.chart-box { padding:16px; height:240px; position:relative; border-radius:14px; }
+.chart-box { padding:16px; height:240px; position:relative; border-radius:12px; }
 .chart-box canvas { width:100% !important; height:100% !important; }
 
 /* ── Events ── */
 .events-list { padding:0 16px; }
 .events-pagination { padding:0 16px; }
-/* Empty/loading/error-стейты списка событий: отрисовываются через
-   innerHTML в app.js → setEventsState(). Скелетоны из шаблона остаются
-   видимыми только до первой замены. */
 .events-empty, .events-loading, .events-error {
   padding:24px 16px; text-align:center; color:var(--text-3);
   font-size:12px; line-height:1.5;
 }
-.events-empty   { color:var(--text-3); }
-.events-loading { color:var(--text-3); }
 .events-error   { color:var(--red); }
 .section-title {
   font-size:11px; font-weight:600; color:var(--text-3);
   text-transform:uppercase; letter-spacing:2px; margin-bottom:12px;
 }
 .event-item {
-  background:var(--surface); border:1px solid var(--border); border-radius:12px;
-  padding:12px 14px; margin-bottom:6px; border-left:2px solid var(--border);
+  background:var(--surface); border:1px solid var(--border); border-radius:10px;
+  padding:12px 14px; margin-bottom:4px; border-left:3px solid var(--border);
   transition:border-color .2s,background-color .2s,box-shadow .2s;
   animation:slideIn .25s ease;
 }
 @keyframes slideIn { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:none; } }
-.event-item.ev-warning { border-left-color:var(--yellow); }
+.event-item.ev-warning { border-left-color:var(--amber); }
 .event-item.ev-critical { border-left-color:var(--orange); }
 .event-item.ev-failure { border-left-color:var(--red); }
 .ev-head { display:flex; justify-content:space-between; font-size:11px; margin-bottom:4px; font-weight:500; }
 .ev-head span:first-child { color:var(--text-3); font-family:var(--mono); font-size:10px; }
-.ev-head span:last-child  { color:var(--text-3); font-weight:600; text-transform:uppercase; letter-spacing:.5px; font-size:10px; }
+.ev-head span:last-child  { color:var(--text-3); font-weight:700; text-transform:uppercase; letter-spacing:.8px; font-size:9px; }
 .ev-body { font-size:12px; color:var(--text-2); word-break:break-word; line-height:1.5; }
 
 /* ── Actions ── */
 .actions-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:0 16px; }
 .action-btn {
-  padding:20px 16px; text-align:center; cursor:pointer; text-decoration:none;
-  color:var(--text); border-radius:14px;
+  padding:18px 14px; text-align:center; cursor:pointer; text-decoration:none;
+  color:var(--text); border-radius:12px;
   transition:transform .15s,border-color .15s,box-shadow .15s;
   font-family:inherit; font-size:inherit; display:block; width:100%;
 }
 button.action-btn { -webkit-appearance:none; appearance:none; }
-.action-btn:hover { border-color:var(--border-h); transform:translateY(-1px); box-shadow:0 4px 12px rgba(0,0,0,.2); }
+.action-btn:hover { border-color:var(--border-h); transform:translateY(-1px); box-shadow:0 4px 16px rgba(0,0,0,.3); }
 .action-btn:active { transform:scale(.98); }
 .action-btn[disabled],
 .action-btn[aria-busy="true"] {
@@ -381,46 +392,39 @@ button.action-btn { -webkit-appearance:none; appearance:none; }
 }
 .action-btn[aria-busy="true"] .ab-icon svg { animation:action-spin .9s linear infinite; }
 @keyframes action-spin { to { transform:rotate(360deg); } }
-/* Кнопка «Обновить» дублирует pull-to-refresh на мобильном, поэтому
-   показывается только на десктопе — там жеста нет. */
 .action-btn-desktop { display:none; }
 @media (min-width:960px) { .action-btn-desktop { display:block; } }
 .action-btn .ab-icon {
-  width:40px; height:40px; border-radius:10px;
-  background:rgba(63,63,70,.3);
-  display:flex; align-items:center; justify-content:center; margin:0 auto 10px;
+  width:36px; height:36px; border-radius:8px;
+  background:rgba(40,56,72,.25);
+  display:flex; align-items:center; justify-content:center; margin:0 auto 8px;
 }
-.action-btn .ab-icon svg { width:18px; height:18px; color:var(--text-2); }
-.action-btn .ab-text { font-size:12px; font-weight:500; color:var(--text-3); }
+.action-btn .ab-icon svg { width:16px; height:16px; color:var(--text-2); }
+.action-btn .ab-text { font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase; letter-spacing:.5px; }
 
 .install-banner {
   margin:16px; padding:20px;
-  background:rgba(39,39,42,.3); border:1px solid var(--border); border-radius:14px;
+  background:rgba(14,18,24,.4); border:1px solid var(--border); border-radius:12px;
   display:none; text-align:center;
 }
 .install-banner.show { display:block; }
-/* Баннер-установка теперь в верхней части #pageDash, чтобы пользователь
-   видел его сразу после входа, а не запрятанным во вкладке «Действия». */
 #pageDash > .install-banner { margin-top:12px; }
 .install-banner-icon { margin-bottom:10px; }
 .install-banner-icon svg { color:var(--text-2); }
 .install-banner-title { font-size:14px; font-weight:600; }
 .install-banner-sub { font-size:12px; color:var(--text-3); margin-top:4px; }
 .install-btn {
-  padding:10px 28px; background:var(--text); color:var(--bg);
-  border:none; border-radius:10px; font-size:13px; font-weight:600;
+  padding:10px 28px; background:var(--teal); color:#fff;
+  border:none; border-radius:8px; font-size:12px; font-weight:700;
   cursor:pointer; margin-top:12px;
-  font-family:'Inter',sans-serif; transition:opacity .15s;
+  font-family:var(--mono); transition:opacity .15s; text-transform:uppercase; letter-spacing:.5px;
 }
 .install-btn:hover { opacity:.9; }
 
-/* ── Bottom Nav ──
-   См. комментарий к .header: фоллбэк без blur + уменьшенный blur(12px)
-   на мобильных (фиксированный элемент с blur(20px) заметно роняет fps
-   на low-end Android). */
+/* ── Bottom Nav ── */
 .bottom-nav {
   position:fixed; bottom:0; left:0; right:0;
-  background:rgba(9,9,11,.85);
+  background:rgba(6,8,10,.92);
   border-top:1px solid var(--border);
   display:flex; padding-bottom:var(--safe-b); z-index:200;
 }
@@ -430,53 +434,29 @@ button.action-btn { -webkit-appearance:none; appearance:none; }
     -webkit-backdrop-filter:blur(12px) saturate(1.2);
   }
 }
+[data-theme="light"] .bottom-nav { background:rgba(255,255,255,.92); }
 .nav-item {
   flex:1; display:flex; flex-direction:column; align-items:center;
   padding:8px 0 6px; cursor:pointer; color:var(--text-4);
-  font-size:9px; font-weight:500; transition:color .2s;
-  gap:4px; letter-spacing:.5px; position:relative; text-transform:uppercase;
-  background:none; border:0; font-family:inherit;
+  font-size:8px; font-weight:600; transition:color .2s;
+  gap:4px; letter-spacing:1px; position:relative; text-transform:uppercase;
+  background:none; border:0; font-family:var(--mono);
 }
-.nav-item[aria-current="page"] { color:var(--text); }
+.nav-item[aria-current="page"] { color:var(--teal); }
 .nav-item[aria-current="page"]::before {
   content:''; position:absolute; top:-1px;
-  width:20px; height:1.5px; background:var(--text); border-radius:2px;
+  width:16px; height:2px; background:var(--teal); border-radius:2px;
 }
-.nav-item.active { color:var(--text); }
+.nav-item.active { color:var(--teal); }
 .nav-item.active::before {
   content:''; position:absolute; top:-1px;
-  width:20px; height:1.5px; background:var(--text); border-radius:2px;
+  width:16px; height:2px; background:var(--teal); border-radius:2px;
 }
 .nav-item svg { width:18px; height:18px; stroke-width:1.5; }
 
-/* ── Desktop ── */
-@media (min-width:960px) {
-  .bottom-nav { display:none; }
-  .content {
-    padding-bottom:0; display:grid;
-    grid-template-columns:1fr 340px; gap:0;
-    padding:20px 24px; overflow-y:auto;
-  }
-  .page { display:block !important; padding:0; }
-  #pageDash    { grid-column:1;   grid-row:1; }
-  #pageCharts  { grid-column:1;   grid-row:2; }
-  #pageEvents  { grid-column:2;   grid-row:1/3; padding-left:20px; max-height:calc(100vh - 80px); overflow-y:auto; }
-  #pageActions { grid-column:1/3; grid-row:3; padding-top:16px; }
-  .hero { padding:12px 0; }
-  .health-ring-wrap { width:130px; height:130px; }
-  .health-val .hv-num { font-size:32px; }
-  .params-scroll { justify-content:center; overflow:visible; padding:4px 0 12px; }
-  .pcard { flex:0 1 140px; }
-  .chart-area { display:grid; grid-template-columns:1fr 1fr; gap:10px; padding:0; }
-  .chart-box { height:190px; display:block !important; }
-  .chart-tabs { display:none; }
-  .actions-grid { grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); max-width:100%; }
-  .install-banner { max-width:480px; margin:12px auto; }
-}
-
 /* ── Theme Toggle ── */
 .theme-toggle {
-  width:36px; height:36px; border-radius:10px;
+  width:34px; height:34px; border-radius:8px;
   border:1px solid var(--border); background:var(--surface-2);
   cursor:pointer; display:flex; align-items:center; justify-content:center;
   color:var(--text-2); transition:var(--transition-theme);
@@ -485,7 +465,7 @@ button.action-btn { -webkit-appearance:none; appearance:none; }
 .theme-toggle:hover { border-color:var(--border-h); background:var(--surface-hover); color:var(--text); }
 .theme-toggle:active { transform:scale(.95); }
 .theme-toggle svg {
-  width:18px; height:18px; position:absolute;
+  width:16px; height:16px; position:absolute;
   transition:transform .4s cubic-bezier(.4,0,.2,1),opacity .3s ease;
 }
 .theme-toggle .icon-sun  { opacity:1; transform:rotate(0deg); }
@@ -504,9 +484,9 @@ button.action-btn { -webkit-appearance:none; appearance:none; }
   display:flex; flex-direction:column; gap:8px; pointer-events:none;
 }
 .toast {
-  pointer-events:auto; padding:12px 16px; border-radius:12px;
-  background:rgba(24,24,27,.95);
-  border:1px solid var(--border); box-shadow:0 8px 32px rgba(0,0,0,.4);
+  pointer-events:auto; padding:12px 16px; border-radius:10px;
+  background:var(--surface-solid);
+  border:1px solid var(--border); box-shadow:var(--shadow-lg);
   display:flex; align-items:center; gap:10px;
   font-size:13px; font-weight:500;
   transform:translateX(120%); opacity:0;
@@ -520,42 +500,42 @@ button.action-btn { -webkit-appearance:none; appearance:none; }
 .toast.removing { transform:translateX(120%); opacity:0; }
 .toast-icon { flex-shrink:0; width:18px; height:18px; }
 .toast-icon svg { width:100%; height:100%; }
-.toast.toast-success { border-color:rgba(74,222,128,.2); }
+.toast.toast-success { border-color:rgba(0,229,160,.2); }
 .toast.toast-success .toast-icon svg { color:var(--green); }
-.toast.toast-error   { border-color:rgba(248,113,113,.2); }
+.toast.toast-error   { border-color:rgba(255,71,87,.2); }
 .toast.toast-error   .toast-icon svg { color:var(--red); }
-.toast.toast-info    { border-color:rgba(96,165,250,.2); }
+.toast.toast-info    { border-color:rgba(46,216,247,.2); }
 .toast.toast-info    .toast-icon svg { color:var(--blue); }
-.toast.toast-warning { border-color:rgba(251,191,36,.2); }
+.toast.toast-warning { border-color:rgba(255,176,32,.2); }
 .toast.toast-warning .toast-icon svg { color:var(--yellow); }
 
-/* ── Skeleton Loaders ──
-   Skeleton показывает «что-то грузится», но если SSE молчит дольше
-   SKELETON_TIMEOUT_MS (см. app.js), оператор не должен смотреть на
-   бесконечный shimmer — ставим .skeleton-stale, который гасит анимацию
-   и даёт статичный приглушённый фон «нет данных». */
+/* ── Skeleton Loaders ── */
 @keyframes shimmer { 0% { background-position:-200% 0; } 100% { background-position:200% 0; } }
 .skeleton {
-  background:linear-gradient(90deg,rgba(63,63,70,.2) 25%,rgba(63,63,70,.4) 50%,rgba(63,63,70,.2) 75%);
+  background:linear-gradient(90deg,rgba(40,56,72,.15) 25%,rgba(40,56,72,.3) 50%,rgba(40,56,72,.15) 75%);
   background-size:200% 100%;
   animation:shimmer 1.5s ease-in-out infinite;
   border-radius:8px;
 }
 .skeleton.skeleton-stale {
-  background:rgba(63,63,70,.15);
+  background:rgba(40,56,72,.1);
   animation:none;
 }
-.skeleton-ring       { width:160px; height:160px; margin:0 auto; border-radius:50%; }
+[data-theme="light"] .skeleton {
+  background:linear-gradient(90deg,rgba(0,0,0,.03) 25%,rgba(0,0,0,.06) 50%,rgba(0,0,0,.03) 75%);
+  background-size:200% 100%;
+}
+.skeleton-ring       { width:180px; height:180px; margin:0 auto; border-radius:50%; }
 .skeleton-mini       { width:60px; height:18px; margin:0 auto; }
-.skeleton-pcard-icon { width:32px; height:32px; border-radius:8px; }
-.skeleton-pcard-label { width:50px; height:10px; margin-top:12px; }
-.skeleton-pcard-val  { width:70px; height:22px; margin-top:4px; }
-.skeleton-event      { width:100%; height:50px; border-radius:12px; }
-.skeleton-chart      { width:100%; height:240px; border-radius:14px; }
+.skeleton-pcard-icon { width:28px; height:28px; border-radius:6px; }
+.skeleton-pcard-label { width:50px; height:10px; margin-top:10px; }
+.skeleton-pcard-val  { width:70px; height:20px; margin-top:4px; }
+.skeleton-event      { width:100%; height:50px; border-radius:10px; }
+.skeleton-chart      { width:100%; height:240px; border-radius:12px; }
 .skeleton.hidden, .skeleton-ring.hidden, .skeleton-mini.hidden { display:none; }
 
 /* ── Focus Styles ── */
-*:focus-visible { outline:2px solid var(--text); outline-offset:2px; border-radius:4px; }
+*:focus-visible { outline:2px solid var(--teal); outline-offset:2px; border-radius:4px; }
 .nav-item:focus-visible  { outline-offset:4px; }
 .chart-tab:focus-visible { outline-offset:2px; }
 
@@ -567,76 +547,69 @@ button.action-btn { -webkit-appearance:none; appearance:none; }
 
 /* ── Tooltip ── */
 .tooltip-wrap { position:relative; display:inline-flex; align-items:center; gap:4px; }
-/* .tooltip-icon теперь <button>, а не <span tabindex="0">.
-   border:none и resets нужны, потому что браузерный button-стиль
-   ломал бы круглую «?». */
 .tooltip-icon {
   width:14px; height:14px; border-radius:50%;
-  background:rgba(63,63,70,.3);
+  background:rgba(40,56,72,.3);
   display:inline-flex; align-items:center; justify-content:center;
   cursor:help; color:var(--text-3);
-  font-size:10px; font-weight:700; font-family:var(--mono);
+  font-size:9px; font-weight:700; font-family:var(--mono);
   transition:color .2s,background-color .2s; flex-shrink:0;
   border:none; padding:0;
 }
-.tooltip-icon:hover { background:rgba(63,63,70,.5); color:var(--text-2); }
+.tooltip-icon:hover { background:rgba(40,56,72,.5); color:var(--text-2); }
 .tooltip-text {
   visibility:hidden; opacity:0;
   position:absolute; bottom:calc(100% + 8px); left:50%; transform:translateX(-50%);
   padding:8px 12px; border-radius:8px;
-  background:rgba(24,24,27,.95); border:1px solid var(--border);
+  background:var(--surface-solid); border:1px solid var(--border);
   font-size:11px; font-weight:400; color:var(--text-2);
   z-index:1000; pointer-events:none; transition:visibility .2s,opacity .2s;
-  box-shadow:0 4px 16px rgba(0,0,0,.3);
-  font-family:'Inter',sans-serif; line-height:1.4;
+  box-shadow:var(--shadow-lg);
+  font-family:var(--sans); line-height:1.4;
   max-width:200px; white-space:normal; text-align:center;
 }
 .tooltip-text::after {
   content:''; position:absolute; top:100%; left:50%; transform:translateX(-50%);
   border:5px solid transparent; border-top-color:var(--border);
 }
-/* Показ подсказки:
-   - hover работает на десктопе с мышью,
-   - focus-within — клавиатурный обход (tab до кнопки .tooltip-icon),
-   - .tip-open — тач: клик по кнопке переключает состояние, Escape и клик
-     вне зоны закрывают (обработка в app.js → bindTooltips). */
 .tooltip-wrap:hover .tooltip-text,
 .tooltip-wrap:focus-within .tooltip-text,
 .tooltip-wrap.tip-open .tooltip-text { visibility:visible; opacity:1; }
 
 /* ── Event Filters ── */
 .events-header { padding:0 16px 12px; }
-.event-filters { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
+.event-filters { display:flex; gap:4px; flex-wrap:wrap; margin-bottom:8px; }
 .filter-btn {
-  padding:6px 12px; border-radius:8px;
-  font-size:11px; font-weight:600;
+  padding:5px 10px; border-radius:6px;
+  font-size:10px; font-weight:700;
   background:transparent; border:1px solid var(--border); color:var(--text-3);
   cursor:pointer; transition:color .2s,background-color .2s,border-color .2s;
-  text-transform:uppercase; letter-spacing:.5px;
-  font-family:'Inter',sans-serif;
+  text-transform:uppercase; letter-spacing:.8px;
+  font-family:var(--mono);
 }
 .filter-btn:hover { border-color:var(--border-h); color:var(--text-2); }
 .filter-btn.active { background:var(--surface); border-color:var(--text-3); color:var(--text); }
-.filter-btn.filter-warning.active  { background:var(--yellow-dim); border-color:rgba(251,191,36,.3);  color:var(--yellow); }
-.filter-btn.filter-critical.active { background:var(--orange-dim); border-color:rgba(251,146,60,.3);  color:var(--orange); }
-.filter-btn.filter-failure.active  { background:var(--red-dim);    border-color:rgba(248,113,113,.3); color:var(--red); }
+.filter-btn.filter-warning.active  { background:var(--amber-dim);  border-color:rgba(240,165,0,.3);  color:var(--amber); }
+.filter-btn.filter-critical.active { background:var(--orange-dim); border-color:rgba(255,120,71,.3); color:var(--orange); }
+.filter-btn.filter-failure.active  { background:var(--red-dim);    border-color:rgba(255,71,87,.3);  color:var(--red); }
 .filter-btn .fcount {
   display:inline-block; margin-left:4px; padding:1px 5px; border-radius:4px;
-  font-size:9px; background:rgba(255,255,255,.08); min-width:16px; text-align:center;
+  font-size:9px; background:rgba(255,255,255,.06); min-width:16px; text-align:center;
 }
+[data-theme="light"] .filter-btn .fcount { background:rgba(0,0,0,.04); }
 .filter-btn { display:inline-flex; align-items:center; gap:4px; }
 .filter-btn .fb-icon { width:12px; height:12px; color:currentColor; flex-shrink:0; }
-.filter-btn.filter-warning  .fb-icon { color:var(--yellow); }
+.filter-btn.filter-warning  .fb-icon { color:var(--amber); }
 .filter-btn.filter-critical .fb-icon { color:var(--orange); }
 .filter-btn.filter-failure  .fb-icon { color:var(--red); }
 .events-search { position:relative; }
 .events-search input {
   width:100%; padding:8px 12px 8px 32px; border-radius:8px;
   border:1px solid var(--border); background:var(--surface-2); color:var(--text);
-  font-size:12px; font-family:'Inter',sans-serif; outline:none;
+  font-size:12px; font-family:var(--sans); outline:none;
   transition:border-color .2s,background-color .2s;
 }
-.events-search input:focus { border-color:var(--text-3); background:rgba(39,39,42,.8); }
+.events-search input:focus { border-color:var(--teal); background:var(--surface-elevated); }
 .events-search input::placeholder { color:var(--text-4); }
 .events-search-icon {
   position:absolute; left:10px; top:50%; transform:translateY(-50%);
@@ -644,20 +617,21 @@ button.action-btn { -webkit-appearance:none; appearance:none; }
 }
 .events-search-icon svg { width:14px; height:14px; }
 .load-more-btn {
-  width:100%; padding:12px; border-radius:10px;
+  width:100%; padding:12px; border-radius:8px;
   border:1px solid var(--border); background:transparent;
-  color:var(--text-2); font-size:12px; font-weight:600;
+  color:var(--text-2); font-size:11px; font-weight:700;
   cursor:pointer;
   transition:color .2s,background-color .2s,border-color .2s,transform .2s;
-  font-family:'Inter',sans-serif; margin-top:8px;
+  font-family:var(--mono); margin-top:8px; text-transform:uppercase; letter-spacing:1px;
 }
-.load-more-btn:hover   { background:var(--surface); border-color:var(--border-h); }
+.load-more-btn:hover   { background:var(--surface); border-color:var(--border-h); color:var(--teal); }
 .load-more-btn:active  { transform:scale(.98); }
 .load-more-btn:disabled { opacity:.4; cursor:not-allowed; }
 .events-stats {
   display:flex; gap:12px; padding:8px 16px;
   font-size:10px; color:var(--text-3);
   text-transform:uppercase; letter-spacing:.5px;
+  font-family:var(--mono);
 }
 .events-stats span { display:flex; align-items:center; gap:4px; }
 .events-stats .dot { width:6px; height:6px; border-radius:50%; display:inline-block; }
@@ -666,10 +640,10 @@ button.action-btn { -webkit-appearance:none; appearance:none; }
 .pull-indicator {
   position:fixed; top:-50px; left:50%; transform:translateX(-50%);
   width:40px; height:40px; border-radius:50%;
-  background:var(--surface); border:1px solid var(--border);
+  background:var(--surface-solid); border:1px solid var(--border);
   display:flex; align-items:center; justify-content:center;
   z-index:150; transition:top .3s cubic-bezier(.4,0,.2,1);
-  box-shadow:0 4px 16px rgba(0,0,0,.3);
+  box-shadow:var(--shadow-lg);
 }
 .pull-indicator.visible { top:60px; }
 .pull-indicator svg { width:20px; height:20px; color:var(--text-2); transition:transform .3s; }
@@ -677,14 +651,7 @@ button.action-btn { -webkit-appearance:none; appearance:none; }
 @keyframes spin { to { transform:rotate(360deg); } }
 .pull-indicator.done svg { color:var(--green); }
 
-/* ── Stagger Animations ──
-   Старая реализация жёстко кодировала .stagger-item:nth-child(1..10).
-   Теперь задержка вычисляется по CSS-переменной --i (номер в последовательности):
-     calc(var(--i, 0) * var(--stagger-step))
-   --i задаётся через служебные классы .si-1..si-24, чтобы не тащить inline-style
-   и не упираться в CSP style-src 'unsafe-inline'. Предел 24 щедро покрывает
-   любые обозримые сценарии; добавить новые уровни — одна строка ниже.
-*/
+/* ── Stagger Animations ── */
 @keyframes fadeSlideUp { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:none; } }
 .stagger-item {
   opacity:0;
@@ -708,51 +675,57 @@ button.action-btn { -webkit-appearance:none; appearance:none; }
 .pwd-toggle:hover { color:var(--text-2); }
 .pwd-toggle svg { width:18px; height:18px; }
 
-/* ── Light Theme Overrides ── */
-[data-theme="light"] .ring-track { stroke:rgba(0,0,0,.06); }
-[data-theme="light"] .bottom-nav { background:rgba(255,255,255,.88); border-top-color:rgba(0,0,0,.08); }
-[data-theme="light"] .toast { background:rgba(255,255,255,.95); border-color:var(--border); box-shadow:var(--shadow-lg); }
-[data-theme="light"] .action-btn .ab-icon { background:rgba(0,0,0,.04); }
-[data-theme="light"] .install-banner { background:rgba(245,245,247,.6); }
-[data-theme="light"] .filter-btn .fcount { background:rgba(0,0,0,.05); }
-[data-theme="light"] .events-search input:focus { background:rgba(255,255,255,.95); border-color:var(--blue); }
-[data-theme="light"] .pull-indicator { background:var(--surface-solid); box-shadow:var(--shadow-md); }
-[data-theme="light"] .tooltip-text { background:rgba(255,255,255,.96); box-shadow:var(--shadow-md); }
-[data-theme="light"] .tooltip-text::after { border-top-color:rgba(0,0,0,.08); }
-[data-theme="light"] .tooltip-icon { background:rgba(0,0,0,.05); }
-[data-theme="light"] .skeleton { background:linear-gradient(90deg,rgba(0,0,0,.04) 25%,rgba(0,0,0,.08) 50%,rgba(0,0,0,.04) 75%); }
-[data-theme="light"] .conn-ok  { border-color:rgba(52,199,89,.2); }
-[data-theme="light"] .conn-err { border-color:rgba(255,59,48,.2); }
-
 /* ── Desktop Header Nav Tabs ── */
 .header-nav { display:none; }
 @media (min-width:960px) {
   .header-nav { display:flex; gap:2px; margin-left:24px; }
   .header-nav-item {
-    padding:6px 16px; border-radius:8px;
-    font-size:11px; font-weight:600;
+    padding:5px 14px; border-radius:6px;
+    font-size:10px; font-weight:700;
     color:var(--text-3); cursor:pointer;
     transition:color .2s,background-color .2s,border-color .2s;
     border:none; background:none;
-    font-family:'Inter',sans-serif; text-transform:uppercase; letter-spacing:1px;
+    font-family:var(--mono); text-transform:uppercase; letter-spacing:1.5px;
   }
   .header-nav-item:hover { color:var(--text-2); background:var(--surface-2); }
-  .header-nav-item.active { color:var(--text); background:var(--surface); border:1px solid var(--border); }
+  .header-nav-item.active { color:var(--teal); background:var(--surface); border:1px solid var(--border); }
 }
 
 /* ── Section Headers ── */
 .section-header { display:flex; align-items:center; gap:8px; padding:20px 16px 8px; }
 .section-header h2 {
-  font-size:11px; font-weight:600; color:var(--text-3);
-  text-transform:uppercase; letter-spacing:2px; margin:0;
+  font-size:10px; font-weight:700; color:var(--text-3);
+  text-transform:uppercase; letter-spacing:2.5px; margin:0;
+  font-family:var(--mono);
 }
 .section-header .section-line { flex:1; height:1px; background:var(--border); }
 @media (min-width:960px) { .section-header { padding:20px 0 8px; } }
 
-/* ── Desktop Layout Improvements ── */
+/* ── Desktop Layout ── */
 @media (min-width:960px) {
-  .content { scroll-behavior:smooth; }
+  .bottom-nav { display:none; }
+  .content {
+    padding-bottom:0; display:grid;
+    grid-template-columns:1fr 360px; gap:0;
+    padding:20px 24px; overflow-y:auto;
+    scroll-behavior:smooth;
+  }
+  .page { display:block !important; padding:0; }
+  #pageDash    { grid-column:1;   grid-row:1; }
+  #pageCharts  { grid-column:1;   grid-row:2; }
+  #pageEvents  { grid-column:2;   grid-row:1/3; padding-left:20px; max-height:calc(100vh - 80px); overflow-y:auto; }
+  #pageActions { grid-column:1/3; grid-row:3; padding-top:16px; }
   #pageDash, #pageCharts, #pageObs, #pageEvents, #pageActions { scroll-margin-top:20px; }
+  .hero { padding:16px 0; }
+  .health-ring-wrap { width:140px; height:140px; }
+  .health-val .hv-num { font-size:36px; }
+  .params-scroll { justify-content:center; overflow:visible; padding:4px 0 12px; }
+  .pcard { flex:0 1 130px; }
+  .chart-area { display:grid; grid-template-columns:1fr 1fr; gap:10px; padding:0; }
+  .chart-box { height:190px; display:block !important; }
+  .chart-tabs { display:none; }
+  .actions-grid { grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); max-width:100%; }
+  .install-banner { max-width:480px; margin:12px auto; }
 }
 
 /* ── Observability / Monitoring ── */
@@ -769,7 +742,7 @@ button.action-btn { -webkit-appearance:none; appearance:none; }
 @media (min-width:960px) { .obs-grid { grid-template-columns:1fr 1fr 1fr; padding:0 0 16px; } }
 
 .obs-chart { padding:12px; }
-.obs-chart-title { font-size:10px; font-weight:600; color:var(--text-3); text-transform:uppercase; letter-spacing:1px; margin-bottom:8px; }
+.obs-chart-title { font-size:10px; font-weight:700; color:var(--text-3); text-transform:uppercase; letter-spacing:1.5px; margin-bottom:8px; font-family:var(--mono); }
 .obs-chart-canvas { position:relative; height:120px; }
 
 .obs-grafana-grid {
@@ -778,10 +751,23 @@ button.action-btn { -webkit-appearance:none; appearance:none; }
 @media (min-width:960px) { .obs-grafana-grid { grid-template-columns:1fr 1fr; padding:0 0 16px; } }
 
 .obs-iframe-wrap { overflow:hidden; padding:0; }
-.obs-iframe-title { font-size:10px; font-weight:600; color:var(--text-3); text-transform:uppercase; letter-spacing:1px; padding:10px 12px 6px; }
+.obs-iframe-title { font-size:10px; font-weight:700; color:var(--text-3); text-transform:uppercase; letter-spacing:1.5px; padding:10px 12px 6px; font-family:var(--mono); }
 .obs-iframe-wrap iframe { width:100%; height:260px; border:none; border-radius:0 0 8px 8px; }
 
 .section-header h3 {
-  font-size:11px; font-weight:600; color:var(--text-3);
-  text-transform:uppercase; letter-spacing:2px; margin:0;
+  font-size:10px; font-weight:700; color:var(--text-3);
+  text-transform:uppercase; letter-spacing:2.5px; margin:0;
+  font-family:var(--mono);
 }
+
+/* ── Light Theme Overrides ── */
+[data-theme="light"] .action-btn .ab-icon { background:rgba(0,0,0,.04); }
+[data-theme="light"] .install-banner { background:rgba(240,242,245,.6); }
+[data-theme="light"] .events-search input:focus { background:rgba(255,255,255,.95); border-color:var(--teal); }
+[data-theme="light"] .pull-indicator { background:var(--surface-solid); box-shadow:var(--shadow-md); }
+[data-theme="light"] .tooltip-text { background:var(--surface-solid); box-shadow:var(--shadow-md); }
+[data-theme="light"] .tooltip-text::after { border-top-color:rgba(0,0,0,.08); }
+[data-theme="light"] .tooltip-icon { background:rgba(0,0,0,.05); }
+[data-theme="light"] .conn-ok  { border-color:rgba(0,184,130,.2); }
+[data-theme="light"] .conn-err { border-color:rgba(220,38,38,.2); }
+[data-theme="light"] .logo-icon { background:linear-gradient(135deg, var(--teal), var(--blue)); }

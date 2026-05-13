@@ -1,52 +1,68 @@
 /*
- * login.css — стили страницы входа и смены пароля.
- * Вынесены из templates/login.html, чтобы CSP мог запретить
- * 'unsafe-inline' в style-src (XSS через инъекцию <style>/style="…"
- * закрыт). Дополнительно добавлены классы для ранее inline-атрибутов
- * (.theme-toggle-wrap, .pwd-toggle состояния и пр.).
+ * login.css — Command Center aesthetic.
+ * Страницы входа и смены пароля.
  */
 
-*{margin:0;padding:0;box-sizing:border-box}
-
-/* Dark theme (default) */
+/* ═══════════════════════════════════════════
+   DARK THEME (default)
+   ═══════════════════════════════════════════ */
 :root,[data-theme="dark"]{
-  --bg:#09090b;--surface:rgba(24,24,27,.7);--surface-2:rgba(39,39,42,.5);
-  --surface-hover:rgba(39,39,42,.7);
-  --border:rgba(63,63,70,.5);--border-h:rgba(113,113,122,.3);
-  --text:#fafafa;--text-2:#a1a1aa;--text-3:#71717a;
-  --accent:#e4e4e7;--accent-dim:rgba(228,228,231,.08);
-  --err:#f87171;--err-bg:rgba(248,113,113,.08);
-  --ok:#4ade80;--ok-bg:rgba(74,222,128,.08);
-  --info:#60a5fa;--info-bg:rgba(96,165,250,.08);
-  --radius:16px;--noise-opacity:.03;
-  --glow-1:rgba(161,161,170,.06);--glow-2:rgba(113,113,122,.04);
-  --card-shadow:0 0 0 1px rgba(255,255,255,.02) inset,0 24px 48px -12px rgba(0,0,0,.5);
+  --bg:#06080a;
+  --surface:rgba(14,18,24,.75);--surface-solid:#0e1218;--surface-2:rgba(18,24,32,.6);
+  --surface-hover:rgba(22,30,40,.75);
+  --border:rgba(40,56,72,.45);--border-h:rgba(56,78,100,.55);
+  --text:#e8ecf0;--text-2:#8b9bb0;--text-3:#6b7d94;--text-4:#4a5d73;
+  --green:#00e5a0;--green-dim:rgba(0,229,160,.08);
+  --yellow:#ffb020;--yellow-dim:rgba(255,176,32,.08);
+  --orange:#ff7847;--orange-dim:rgba(255,120,71,.08);
+  --red:#ff4757;--red-dim:rgba(255,71,87,.08);
+  --blue:#2ed8f7;--blue-dim:rgba(46,216,247,.06);
+  --teal:#00c9a7;
+  --err:#ff4757;--err-bg:rgba(255,71,87,.08);
+  --ok:#00e5a0;--ok-bg:rgba(0,229,160,.08);
+  --info:#2ed8f7;--info-bg:rgba(46,216,247,.06);
+  --radius:12px;--noise-opacity:.03;
+  --glow-1:rgba(0,201,167,.04);--glow-2:rgba(46,216,247,.03);
+  --card-shadow:0 0 0 1px rgba(40,56,72,.2) inset,0 24px 48px -12px rgba(0,0,0,.6);
   --transition-theme:color .3s ease,background-color .3s ease,border-color .3s ease,box-shadow .3s ease;
+  --mono:'JetBrains Mono',monospace;
+  --sans:'Inter',system-ui,-apple-system,sans-serif;
 }
 
-/* Light theme */
+/* ═══════════════════════════════════════════
+   LIGHT THEME
+   ═══════════════════════════════════════════ */
 [data-theme="light"]{
-  --bg:#f5f5f7;--surface:rgba(255,255,255,.78);--surface-2:rgba(245,245,247,.8);
-  --surface-hover:rgba(245,245,247,.95);
-  --border:rgba(0,0,0,.1);--border-h:rgba(0,0,0,.15);
-  --text:#1d1d1f;--text-2:#6e6e73;--text-3:#86868b;
-  --accent:#1d1d1f;--accent-dim:rgba(29,29,31,.06);
-  --err:#ff3b30;--err-bg:rgba(255,59,48,.08);
-  --ok:#34c759;--ok-bg:rgba(52,199,89,.08);
-  --info:#007aff;--info-bg:rgba(0,122,255,.06);
-  --radius:16px;--noise-opacity:.015;
-  --glow-1:rgba(0,0,0,.04);--glow-2:rgba(0,0,0,.03);
-  --card-shadow:0 0 0 1px rgba(0,0,0,.03) inset,0 24px 48px -12px rgba(0,0,0,.12);
+  --bg:#f0f2f5;
+  --surface:rgba(255,255,255,.82);--surface-solid:#ffffff;--surface-2:rgba(240,242,245,.85);
+  --surface-hover:rgba(240,242,245,.95);
+  --border:rgba(0,0,0,.07);--border-h:rgba(0,0,0,.1);
+  --text:#111820;--text-2:#5a6b7e;--text-3:rgba(90,107,126,.7);--text-4:rgba(90,107,126,.4);
+  --green:#00b882;--green-dim:rgba(0,184,130,.08);
+  --yellow:#d4940a;--yellow-dim:rgba(212,148,10,.06);
+  --orange:#d95520;--orange-dim:rgba(217,85,32,.06);
+  --red:#dc2626;--red-dim:rgba(220,38,38,.06);
+  --blue:#0891b2;--blue-dim:rgba(8,145,178,.05);
+  --teal:#0d9488;
+  --err:#dc2626;--err-bg:rgba(220,38,38,.06);
+  --ok:#00b882;--ok-bg:rgba(0,184,130,.08);
+  --info:#0891b2;--info-bg:rgba(8,145,178,.05);
+  --radius:12px;--noise-opacity:.015;
+  --glow-1:rgba(13,148,136,.03);--glow-2:rgba(8,145,178,.02);
+  --card-shadow:0 0 0 1px rgba(0,0,0,.03) inset,0 24px 48px -12px rgba(0,0,0,.1);
 }
 
+*{margin:0;padding:0;box-sizing:border-box}
 html,body{height:100%}
-body{font-family:'Inter',system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);
-  display:flex;align-items:center;justify-content:center;padding:24px;overflow:hidden;position:relative;
-  transition:var(--transition-theme)}
+body{
+  font-family:var(--sans);
+  background:var(--bg);color:var(--text);
+  display:flex;align-items:center;justify-content:center;
+  padding:24px;overflow:hidden;position:relative;
+  transition:var(--transition-theme);
+  -webkit-font-smoothing:antialiased;
+}
 
-/* prefers-reduced-motion: гасим анимации для пользователей, попросивших
-   ОС минимум движения. До 1мс, а не в 0 — чтобы transition/animationend
-   события всё же приходили. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 1ms !important;
@@ -54,14 +70,28 @@ body{font-family:'Inter',system-ui,-apple-system,sans-serif;background:var(--bg)
   }
 }
 
-/* ── Noise texture overlay ── */
-body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;
+/* ── Noise ── */
+body::before{
+  content:'';position:fixed;inset:0;z-index:0;pointer-events:none;
   opacity:var(--noise-opacity);
-  background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   transition:opacity .3s ease}
 @media (pointer:coarse) and (max-width:640px) { body::before { display:none; } }
 
-/* ── Ambient glow ── */
+/* ── Scanlines ── */
+body::after{
+  content:'';position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:repeating-linear-gradient(
+    0deg,transparent,transparent 2px,rgba(0,0,0,.015) 2px,rgba(0,0,0,.015) 4px
+  );
+  mix-blend-mode:multiply;
+}
+@media (pointer:coarse) and (max-width:640px) { body::after { display:none; } }
+[data-theme="light"] body::after {
+  background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(255,255,255,.02) 2px,rgba(255,255,255,.02) 4px);
+}
+
+/* ── Ambient glow — teal tint ── */
 .glow{position:fixed;z-index:0;pointer-events:none;transition:var(--transition-theme)}
 .glow-1{width:600px;height:600px;top:-200px;left:-100px;
   background:radial-gradient(circle,var(--glow-1),transparent 70%);filter:blur(60px)}
@@ -69,56 +99,77 @@ body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;
   background:radial-gradient(circle,var(--glow-2),transparent 70%);filter:blur(80px)}
 
 /* ── Card ── */
-.card{position:relative;z-index:1;background:var(--surface);
-  border:1px solid var(--border);border-radius:20px;padding:48px 40px;width:100%;max-width:400px;
-  box-shadow:var(--card-shadow);transition:var(--transition-theme)}
+.card{
+  position:relative;z-index:1;
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:var(--radius);
+  padding:48px 40px;width:100%;max-width:400px;
+  box-shadow:var(--card-shadow);
+  transition:var(--transition-theme);
+}
 @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
-  .card{backdrop-filter:blur(40px) saturate(180%);-webkit-backdrop-filter:blur(40px) saturate(180%)}
+  .card{backdrop-filter:blur(20px) saturate(180%);-webkit-backdrop-filter:blur(20px) saturate(180%)}
 }
 
+/* ── Logo ── */
 .logo{margin-bottom:40px}
 .logo-mark{display:flex;align-items:center;gap:12px;margin-bottom:8px}
-.logo-icon{width:32px;height:32px;border-radius:8px;background:var(--text);
-  display:flex;align-items:center;justify-content:center}
-.logo-icon svg{width:18px;height:18px;stroke:var(--bg)}
-.logo h1{font-size:15px;font-weight:700;letter-spacing:5px;color:var(--text);text-transform:uppercase}
-.logo p{color:var(--text-3);font-size:13px;margin-top:4px;font-weight:400;line-height:1.5}
+.logo-icon{
+  width:32px;height:32px;border-radius:8px;
+  background:linear-gradient(135deg, var(--teal), var(--blue));
+  display:flex;align-items:center;justify-content:center;
+}
+.logo-icon svg{width:18px;height:18px;color:#fff}
+.logo h1{
+  font-size:14px;font-weight:700;letter-spacing:5px;
+  color:var(--text);text-transform:uppercase;
+}
+.logo p{color:var(--text-3);font-size:12px;margin-top:4px;font-weight:500;line-height:1.5;letter-spacing:.3px}
 
 /* ── Messages ── */
-.msg{padding:12px 16px;border-radius:12px;margin-bottom:20px;font-size:13px;font-weight:500;
+.msg{
+  padding:10px 14px;border-radius:8px;margin-bottom:20px;font-size:12px;font-weight:500;
   border:1px solid transparent;display:flex;align-items:center;gap:10px;line-height:1.4;
-  transition:var(--transition-theme)}
+  transition:var(--transition-theme);font-family:var(--sans);
+}
 .msg svg{flex-shrink:0;width:16px;height:16px}
-.msg.error{background:var(--err-bg);color:var(--err);border-color:color-mix(in srgb, var(--err) 15%, transparent)}
-.msg.info{background:var(--info-bg);color:var(--info);border-color:color-mix(in srgb, var(--info) 15%, transparent)}
+.msg.error  {background:var(--err-bg);color:var(--err);border-color:color-mix(in srgb, var(--err) 15%, transparent)}
+.msg.info   {background:var(--info-bg);color:var(--info);border-color:color-mix(in srgb, var(--info) 15%, transparent)}
 .msg.success{background:var(--ok-bg);color:var(--ok);border-color:color-mix(in srgb, var(--ok) 15%, transparent)}
 
 /* ── Form ── */
 .field{margin-bottom:20px}
-label{display:block;font-size:13px;color:var(--text-2);margin-bottom:8px;font-weight:500}
+label{display:block;font-size:11px;color:var(--text-3);margin-bottom:8px;font-weight:600;letter-spacing:1px;text-transform:uppercase;font-family:var(--mono)}
 input[type="text"],input[type="password"]{
   width:100%;padding:12px 16px;border:1px solid var(--border);
-  border-radius:12px;background:var(--surface-2);color:var(--text);font-size:14px;
-  font-family:'Inter',sans-serif;outline:none;
-  transition:border-color .2s,background-color .2s;-webkit-appearance:none}
-input:focus{border-color:var(--text-3);background:var(--surface-2)}
-[data-theme="light"] input:focus{border-color:var(--info);background:rgba(255,255,255,.9)}
-input::placeholder{color:var(--text-3)}
+  border-radius:8px;background:var(--surface-2);color:var(--text);font-size:14px;
+  font-family:var(--sans);outline:none;
+  transition:border-color .2s,background-color .2s,box-shadow .2s;-webkit-appearance:none;
+}
+input:focus{border-color:var(--teal);background:var(--surface-2);box-shadow:0 0 0 3px rgba(0,201,167,.08)}
+[data-theme="light"] input:focus{border-color:var(--teal);background:rgba(255,255,255,.9);box-shadow:0 0 0 3px rgba(13,148,136,.06)}
+input::placeholder{color:var(--text-4)}
 .pwd-field{position:relative}
 .pwd-field input{padding-right:44px}
-button[type="submit"]{width:100%;padding:14px;border:none;border-radius:12px;font-size:14px;
-  font-weight:600;cursor:pointer;margin-top:8px;font-family:'Inter',sans-serif;
-  background:var(--text);color:var(--bg);
-  transition:opacity .15s,transform .15s}
+button[type="submit"]{
+  width:100%;padding:14px;border:none;border-radius:8px;font-size:12px;
+  font-weight:700;cursor:pointer;margin-top:8px;
+  font-family:var(--mono);
+  background:var(--teal);color:#fff;
+  transition:opacity .15s,transform .15s;
+  text-transform:uppercase;letter-spacing:1px;
+}
 button[type="submit"]:hover{opacity:.9;transform:translateY(-1px)}
 button[type="submit"]:active{transform:scale(.98);opacity:.85}
-.back-link{display:block;text-align:center;margin-top:20px;color:var(--text-3);
-  font-size:13px;text-decoration:none;font-weight:500;transition:color .2s}
-.back-link:hover{color:var(--text)}
+.back-link{
+  display:block;text-align:center;margin-top:20px;color:var(--text-3);
+  font-size:12px;text-decoration:none;font-weight:500;transition:color .2s;
+  font-family:var(--mono);letter-spacing:.5px;
+}
+.back-link:hover{color:var(--teal)}
 
-/* ── Theme toggle ──
-   Ранее все эти правила жили inline на элементе (style="..."), что требовало
-   unsafe-inline в CSP style-src. Теперь — обычный класс. */
+/* ── Theme toggle ── */
 .theme-toggle-wrap{position:absolute;top:16px;right:16px}
 .theme-toggle{
   width:32px;height:32px;border-radius:8px;
@@ -139,10 +190,7 @@ button[type="submit"]:active{transform:scale(.98);opacity:.85}
 [data-theme="light"] .theme-toggle .icon-sun{opacity:0;transform:rotate(90deg)}
 [data-theme="light"] .theme-toggle .icon-moon{opacity:1;transform:rotate(0deg)}
 
-/* ── Password visibility toggle ──
-   .eye-closed раньше был спрятан через style="display:none" прямо в HTML.
-   Под CSP без unsafe-inline такие атрибуты блокируются — переключаем классом
-   .is-shown на кнопке. */
+/* ── Password toggle ── */
 .pwd-toggle{
   position:absolute;right:12px;top:50%;transform:translateY(-50%);
   background:none;border:none;cursor:pointer;color:var(--text-3);
@@ -154,9 +202,12 @@ button[type="submit"]:active{transform:scale(.98);opacity:.85}
 .pwd-toggle.is-shown .eye-open{display:none}
 .pwd-toggle.is-shown .eye-closed{display:block}
 
-/* ── Focus styles ── */
-*:focus-visible{outline:2px solid var(--text);outline-offset:2px;border-radius:4px}
+/* ── Focus ── */
+*:focus-visible{outline:2px solid var(--teal);outline-offset:2px;border-radius:4px}
 
 /* ── Footer ── */
-.card-footer{margin-top:32px;padding-top:20px;border-top:1px solid var(--border);
-  text-align:center;color:var(--text-3);font-size:11px;letter-spacing:.3px}
+.card-footer{
+  margin-top:32px;padding-top:20px;border-top:1px solid var(--border);
+  text-align:center;color:var(--text-4);font-size:10px;letter-spacing:1px;
+  text-transform:uppercase;font-family:var(--mono);
+}
