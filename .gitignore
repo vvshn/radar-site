@@ -78,6 +78,10 @@ helm/radar/charts/postgresql/
 helm/radar/charts/redis/
 helm/radar/Chart.lock
 
+# ── Go ──────────────────────────────────────────────────────────────────────
+radar-server
+*.exe
+
 # ── Прочее ──────────────────────────────────────────────────────────────────
 *.bak
 *.tmp
